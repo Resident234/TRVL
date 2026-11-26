@@ -2,7 +2,7 @@
 
 Дата: 2026-11-04. Статус: согласовано с заказчиком, ожидает review файла перед планом.
 База: `master` на `930ceac`, последний выпущенный тег `v1.1.1`.
-Следующая секция `CHANGELOG.md` — **`## [2.0.0]`** (словом заказчика; по порядку после 1.1.0/1.1.1 это мажорная версия).
+Следующая секция `CHANGELOG.md` — `[Unreleased]` с пометкой «планируется к релизу 2.0.0»; отдельной секции `## [2.0.0]` пока нет (тег ставится отдельным словом заказчика). Цифры и адреса ниже сверены с текущим кодом.
 
 ## 1. Что появляется
 
@@ -21,24 +21,25 @@
 | Кто исполняет фон | новый контейнер `llm` с cron-ролью и дрейном очереди |
 | Куда садится результат | орфография сразу в поле, стилизация с «Принять»/«Отклонить» |
 | История диалога | таблица БД, привязанная к записи |
-| Состав настроек | 7 кодов: url, ключ, модель, два промта, потолок выборки, таймаут |
+| Состав настроек | 8 кодов: url, ключ, модель, модель для диалога, два промта, потолок выборки, таймаут |
 | Подсветка | беречь там, где уместна; разобрать закономерность в исходном тексте и задействовать свою в стилизованном |
 
-## 3. Настройки: семь кодов и два новых типа поля
+## 3. Настройки: восемь кодов и два новых типа поля
 
-Все семь кодов добавляются в `SCHEMA` сервиса настроек ([PublicationSettingsService.php:88](file:///E:/SERVER/Work_awd/app/shared/Settings/Service/PublicationSettingsService.php#L88)) — код, тип, дефолт, границы, `label`, `hint`.
+Все восемь кодов добавляются в `SCHEMA` сервиса настроек ([PublicationSettingsService.php:88](file:///E:/SERVER/Work_awd/app/shared/Settings/Service/PublicationSettingsService.php#L88)) — код, тип, дефолт, границы, `label`, `hint`.
 
 | Код | Тип | Дефолт | Границы / примечание |
 |---|---|---|---|
 | `llmBaseUrl` | `text` | `http://host.docker.internal:31415/v1` | не пустая строка, `https?://`, не длиннее 255 знаков |
 | `llmApiKey` | `text` + `secret` | `''` (пусто) | пустой ввод оставляет хранимое значение; в HTML не выводится |
 | `llmModel` | `text` | `auto` | алиас роутера; настоящие имена моделей в настройке не фигурируют |
+| `llmModelChat` | `text` | `auto` | своя модель для диалога, чтобы правки не зависели от ротации `auto` |
 | `llmPromptSpelling` | `textarea` | текст из 3.3 | 20–4000 знаков |
 | `llmPromptStyle` | `textarea` | текст из 3.3 | 20–4000 знаков, допускает `{style}` |
 | `llmStyleSampleChars` | `int` | `40000` | 2000–200000, «знаков» |
-| `llmTimeoutSeconds` | `int` | `90` | 10–110, «секунд» |
+| `llmTimeoutSeconds` | `int` | `210` | 180–600, «секунд» |
 
-`llmTimeoutSeconds` не может выйти за 110: `fastcgi_read_timeout 120s` ([docker/nginx/default.conf:22](file:///E:/SERVER/Work_awd/docker/nginx/default.conf#L22)) и `max_execution_time=120` ([docker/php/php.ini:4](file:///E:/SERVER/Work_awd/docker/php/php.ini#L4)) — синхронный вызов обязан закончиться до них. У фонового исполнителя `max_execution_time=0` ([docker/php-cli/php.ini:4](file:///E:/SERVER/Work_awd/docker/php-cli/php.ini#L4)), он ограничен только этим же таймаутом на каждый HTTP-вызов.
+В коде дефолт и границы подняты до 210 / 180–600 секунд. При этом `fastcgi_read_timeout` сейчас `150s` ([docker/nginx/default.conf:22](file:///E:/SERVER/Work_awd/docker/nginx/default.conf#L22)), а `max_execution_time=120` ([docker/php/php.ini:4](file:///E:/SERVER/Work_awd/docker/php/php.ini#L4)): для синхронных ручек фактический потолок ниже настраиваемого, и большое значение таймаута не защитит от обрыва FastCGI. У фонового исполнителя `max_execution_time=0` ([docker/php-cli/php.ini:4](file:///E:/SERVER/Work_awd/docker/php-cli/php.ini#L4)), он ограничен только этим же таймаутом на каждый HTTP-вызов.
 
 ### 3.1 Две новые ветки типа
 
@@ -142,23 +143,23 @@
 
 Новое пространство `app/shared/Llm/` по той же этажности, что `Forum` и `Telegram`:
 
-- `Contract/LlmClientInterface` — один метод `chat(array $messages, int $timeout): LlmReply`; в тестах его подменяет фикстура, сети в юнитах нет. Каталог `Domain/` в проекте не заводится: у `Forum`, `Gallery`, `Publications`, `Settings`, `Telegram` только `Contract/`, `Dto/`, `Infrastructure/`, `Service/`.
-- `Infrastructure/OpenAiCompatibleClient` — cURL по образцу `ForumHttpClient` (таймаут, ретраи, задержка с джиттером), `POST {base}/chat/completions`, тело с моделью из `llmModel`, заголовок `Authorization: Bearer …` из `llmApiKey`.
+- `Contract/LlmClientInterface` — два метода: `chat(array $messages, int $timeout, ?string $modelOverride = null): LlmReply` и `chatMany(array $messages, int $timeout, array $models): array` для совета моделей; в тестах его подменяет фикстура, сети в юнитах нет. Каталог `Domain/` в проекте не заводится: у `Forum`, `Gallery`, `Publications`, `Settings`, `Telegram`, `Llm` только `Contract/`, `Dto/`, `Infrastructure/`, `Service/`.
+- `Infrastructure/OpenAiCompatibleClient` — cURL по образцу `ForumHttpClient` (таймаут, ретраи с линейной задержкой без джиттера либо с `retry_after` прокси), `POST {base}/chat/completions`, тело с моделью из `llmModel`, заголовок `Authorization: Bearer …` из `llmApiKey`; `chatMany()` отправляет запросы совета одним `curl_multi`.
 - `Dto/LlmReply` (текст ответа, причина остановки, usage).
 - `Service/TextStyleSampleReader` — 4-й раздел; знает обе формы `text`, границу по сообщению и `mb_strlen`.
 - `Service/LlmTextService` — сборка промта и блока образца, контракт ответа, разбор и проверка меток, три операции.
 - `Contract/LlmJobQueueInterface` + `Infrastructure/LlmJobRepository` — постановка, claim, завершение, возврат устаревшего claim, чистка старых рядов.
 
 `app/commands/LlmController.php` (namespace `app\commands`, как у `TelegramController`) → `yii llm/process-jobs`; глаголы-воркеры возвращают `int` (`ExitCode::OK` / `ExitCode::UNSPECIFIED_ERROR`) и печатают одну строку статистики в `stdout`. Дрейнер защищён от наложения запусков session-level advisory lock PostgreSQL — тем же механизмом, что и сканы форума (`ForumRepository::acquireLock`/`releaseLock`/`lockKey`, `GalleryRepository`): шаг cron’а равен минуте, а двухминутная стилизация перекрывает следующий тик. Строка `controllerMap` для `llm` — в `config/console.php`, определения DI — в `config/console.php` и `config/web.php`.
-Пять глаголов в `SiteController`: `actionLlmSpelling`, `actionLlmStyle`, `actionLlmStyleStatus`,
-`actionLlmChat`, `actionLlmChatHistory`; все в список `verbs` ([SiteController.php:158](file:///E:/SERVER/Work_awd/app/controllers/SiteController.php#L158)) с `POST`, кроме `llm-style-status` и `llm-chat-history` (GET). Отдают они `$this->asJson()` — как `actionHeadingFormattingSave()` (:1610) и `actionPublicationPartGroup()` (:2561), а не `finishPublicationsRequest()` (:938): тот метод на любом исходе перерисовывает `publicationsData()` и четыре блока, а форма опрашивает статус задачи раз в три секунды.
+Восемь глаголов в `SiteController`: `actionLlmSpelling`, `actionLlmStyle`, `actionLlmStyleStatus`,
+`actionLlmChat`, `actionLlmChatHistory`, `actionLlmPrompts` (GET, без записи в `verbs`), `actionLlmChatAccept` и `actionLlmTemplateSave` (POST); в список `verbs` ([SiteController.php:158](file:///E:/SERVER/Work_awd/app/controllers/SiteController.php#L158)) входят все, кроме `llm-prompts`, причём `llm-style-status` и `llm-chat-history` — GET, остальные — POST. Отдают они `$this->asJson()` — как `actionHeadingFormattingSave()` (:1610) и `actionPublicationPartGroup()` (:2561), а не `finishPublicationsRequest()` (:938): тот метод на любом исходе перерисовывает `publicationsData()` и четыре блока, а форма опрашивает статус задачи раз в три секунды.
 Клиент, читатель и сервис — синглтоны DI в `config/web.php` и `config/console.php`, там же, где `ForumHttpClient`; сервис настроек и `TextStyleCatalogInterface` приходят им в конструктор. Запросы из формы носят тот же CSRF-токен, что и остальные глаголы страницы публикаций.
 
 ## 9. Контейнер `llm` и очередь
 
 - Сервис `llm` в `docker-compose.yml` — тот же образ `php-cli`, что у `parser` (:41) и `telegram` (:74), с `CRON_ROLE: llm` и `LLM_JOB_CRON_SCHEDULE:-* * * * *`.
 - `docker/php-cli/entrypoint.sh`: третий случай `case` рядом с `parser`/`telegram` (:10–29) и смягчённое сообщение об ошибке на :26 («parser, telegram or llm»). Шаг в минуту — предел supercronic; отсюда и честно формулируемое сообщение в форме, что очередь шагает раз в минуту.
-- `extra_hosts: ["host.docker.internal:host-gateway"]` — в `app` и в `llm`; сейчас в файле `extra_hosts` нет ни у одного сервиса, и без него с Linux-хоста прокси недоступен.
+- `extra_hosts: ["host.docker.internal:host-gateway"]` — добавлен в `app` и в `llm`; без него с Linux-хоста прокси недоступен.
 - `STYLES_PATH` в `llm` — той же записью, что в `app`/`parser`/`telegram` (:32, :67, :105), и тот же монтированный том только на чтение.
 
 ## 10. Таблицы
@@ -167,7 +168,7 @@
 `id` PK serial, `status` varchar(16) (`queued|running|done|failed`, индекс), `kind` varchar(16), `part_group_id` varchar(32), `part_order` int, `style_name` varchar(190), `source_text` text, `source_formatting` json, `result_text` text null, `result_formatting` json null, `error` text null, `created_at`/`started_at`/`finished_at` dateTime null.
 
 `m261104_000002_create_llm_chat_message.php` — `{{%llm_chat_message}}`:
-`id` PK serial, `part_group_id` varchar(32), `part_order` int null, `role` varchar(16) (`user|assistant`), `content` text, `replacement_text` text null, `replacement_formatting` json null, `created_at` dateTime; индекс `(part_group_id, part_order, id)`.
+`id` PK serial, `part_group_id` varchar(32), `part_order` int NOT NULL, `role` varchar(16) (`user|assistant`), `content` text, `replacement_text` text null, `replacement_formatting` json null, `created_at` dateTime; индекс `(part_group_id, part_order, id)`.
 
 Носитель привязки — `part_group_id`: 32-хhex идентификатор группы частей, который форма придумывает сама ещё до сохранения (комментарий в [PublicationsService.php:308](file:///E:/SERVER/Work_awd/app/shared/Publications/Service/PublicationsService.php#L308), генерация по запасному пути на :422, проверка формата в контроллере — :1878, :2617), и он же ложится в строку записи ([m261010:11](file:///E:/SERVER/Work_awd/app/migrations/m261010_000001_add_publication_part_sequence.php#L11), [m261017:21](file:///E:/SERVER/Work_awd/app/migrations/m261017_000001_keep_part_state_outside_posts.php#L21)). Тот же ключ держит и очередь, и историю — отдельной привязки к таблице записей не нужно.
 
@@ -177,12 +178,12 @@
 
 - Ключ или URL не заданы — ручки гаснут (7-й раздел), запрос не отправляется ни на что.
 - `401`/`403` от прокси — «ключ принят не был», без ретраев.
-- `502` вида «All N routed attempt(s) failed … retry time budget exceeded» и сетевые ошибки — до двух ретраев с джиттером внутри `llmTimeoutSeconds`; если и после ретраев не вышло — понятное сообщение, а текст и метки части остаются нетронутыми.
+- `502` вида «All N routed attempt(s) failed … retry time budget exceeded» и сетевые ошибки — до двух ретраев внутри `llmTimeoutSeconds`, с задержкой `delayMicroseconds × номер попытки` либо `retry_after` от прокси (джиттера нет); если и после ретраев не вышло — понятное сообщение, а текст и метки части остаются нетронутыми.
 - Таймаут HTTP, а не только отказ: вызов обрывается на `llmTimeoutSeconds`, и это не даёт выбить `fastcgi_read_timeout`.
 - Ответ не по контракту (не JSON, нет `text`, метки не сходятся с текстом) — применять нечего, показываем причину; текст и метки части остаются как были.
 - Папки образца нет, `result.json` не читается или в выборке меньше 200 знаков — отказ с именем папки. Порог нарочно низкий: обе папки каталога дают выборку полного потолка (корпуса — 1 521 930 и 2 315 878 знаков против дефолтного потолка в 40 000), так что на 200 знаков не тянет только то, что не читается или пусто.
 - Фоновая задача: `queued → running → done|failed`; статус — единственная такая колонка в базе, поэтому рядом обязателен advisory lock (прецедента claim-паттерна в проекте нет: `FOR UPDATE`/`SKIP LOCKED` не встречается нигде, а воркеры очереди защищены идемпотентностью по колонке-результату). Ряд в `running` старше `2 × llmTimeoutSeconds` считается брошенным и возвращается в очередь, поэтому убитый контейнер не вешает очередь. Ряды `done`/`failed` старше трёх суток удаляет тот же дрейнер — отдельной cron-строки для этого нет.
-- Опрос статуса задачи — раз в 3 с, потолок 3 минуты; после него форме сказать, что шаг очереди — одна минута и задача может ещё ждать.
+- Опрос статуса задачи — раз в 3 с (`LLM_POLL_MS`) без потолка ожидания: опрос идёт, пока строка не станет `done`/`failed` или читатель сам не нажмёт «Прекратить ожидание»; прекращение останавливает только опрос, задача остаётся в очереди.
 
 ## 12. Тесты и гейты
 
@@ -201,7 +202,7 @@
 ## 13. Доки, версии и коммиты
 
 1. Коммит кода: миграции, классы, контроллер, вьюхи, `config/web.php`, `docker-compose.yml`, `entrypoint.sh`, `.env.example`, тесты.
-2. Коммит доков отдельно: README — новый подраздел в настройках публикаций (семь кодов и два новых типа поля) и раздел о трёх действиях с текстом; `PUBLICATIONS.md` — абзацы по каждой ревизии в своём разделе.
+2. Коммит доков отдельно: README — новый подраздел в настройках публикаций (восемь кодов и два новых типа поля) и раздел о трёх действиях с текстом; `PUBLICATIONS.md` — абзацы по каждой ревизии в своём разделе.
 3. Коммит `CHANGELOG.md` — секция `## [2.0.0]`, по строке на вещь, без внутренних процессов; строки README о последнем релизе и теге синхронизируются только когда тег будет поставлен, и только словом заказчика.
 `AWD.md` не трогается. Пуш и тег — по отдельному слову.
 

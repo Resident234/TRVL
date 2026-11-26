@@ -76,11 +76,12 @@ app/shared/<Module>/
 ├── Contract/           # Интерфейсы (Repository, Service, Gateway)
 ├── Dto/                # Data Transfer Objects
 ├── Service/            # Use-case сервисы (публичное API модуля)
-├── Infrastructure/     # Реализации контрактов (ActiveRecord, HTTP-клиенты, файловая система)
-└── tests/              # Unit-тесты модуля
+└── Infrastructure/     # Реализации контрактов (ActiveRecord, HTTP-клиенты, файловая система)
 ```
 
-Модули **не знают** друг о друге. Связь между модулями происходит только через Application layer (контроллеры/команды собирают сценарии из нескольких модулей) или через явно задекларированные контракты (например, `PublicationForumLinkStoreInterface` связывает Publications с Forum).
+Unit-тесты модулей лежат отдельно — в `app/tests/Unit/shared/<Module>/`.
+
+Модули **не знают** друг о друге. Связь между модулями происходит только через Application layer (контроллеры/команды собирают сценарии из нескольких модулей) или через явно задекларированные контракты (например, `ForumPublicationMapGatewayInterface` и `ForumHttpClientInterface` связывают Publications с Forum).
 
 ---
 
@@ -108,11 +109,11 @@ app/shared/<Module>/
 
 ## Ссылки
 
-- [README.md](../README.md) — обзор проекта, запуск, тесты
-- [TECHNOLOGY_STACK.md](../TECHNOLOGY_STACK.md) — стек технологий
-- [CHANGELOG.md](../CHANGELOG.md) — история изменений
-- [PUBLICATIONS.md](../PUBLICATIONS.md) — детали модуля публикаций
-- [PARSER.md](../PARSER.md) — детали парсера форума
+- [README.md](README.md) — обзор проекта, запуск, тесты
+- [TECHNOLOGY_STACK.md](TECHNOLOGY_STACK.md) — стек технологий
+- [CHANGELOG.md](CHANGELOG.md) — история изменений
+- [PUBLICATIONS.md](PUBLICATIONS.md) — детали модуля публикаций
+- [PARSER.md](PARSER.md) — детали парсера форума
 
 ---
 

@@ -138,6 +138,7 @@ services:
       # here — it lives in the llmApiKey row the settings page writes.
       CRON_ROLE: llm
       LLM_JOB_CRON_SCHEDULE: ${LLM_JOB_CRON_SCHEDULE:-* * * * *}
+      LLM_PROBE_CRON_SCHEDULE: ${LLM_PROBE_CRON_SCHEDULE:-0 * * * *}
       # The style folder named by a job row is read from the same mount the
       # settings page lists.
       STYLES_PATH: ${STYLES_PATH:-}

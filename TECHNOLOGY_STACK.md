@@ -13,7 +13,7 @@
 - **PostgreSQL 16** — основная СУБД (`yii_dev` / `yii_test`), миграции через `yii migrate`
 
 **Тестирование**
-- **Codeception 5** — фреймворк тестов (Unit, Functional, Acceptance); настройки в `app/codeception.yml`, `tests/Unit.suite.yml`, `tests/Functional.suite.yml`, `tests/Acceptance.suite.yml`. Acceptance-тесты (`app/tests/*Cest.php`) формально включены, но в Docker не поднимаются (нет WebDriver/Selenium, нет функционального окружения), поэтому на практике покрыт только Unit-набор. CAPTCHA требует расширение GD/Imagick
+- **Codeception 5** — фреймворк тестов (Unit, Functional, Acceptance); настройки в `app/codeception.yml`, `app/tests/Unit.suite.yml`, `app/tests/Functional.suite.yml`, `app/tests/Acceptance.suite.yml`. Acceptance-тесты (`app/tests/Acceptance/*Cest.php`) формально включены, но в Docker не поднимаются (нет WebDriver/Selenium, нет функционального окружения), поэтому на практике покрыт только Unit-набор. CAPTCHA требует расширение GD/Imagick
 - **phpstan** — статический анализ (`composer static`)
 - **phpcs (PHP_CodeSniffer)** — проверка стиля (`yiisoft/yii2-coding-standards`, `composer cs`)
 
@@ -23,5 +23,5 @@
 - Memcached / Redis / Phing / Jenkins / Selenium **в проект не входят** и в документе больше не фигурируют.
 
 **Архитектура приложения**
-- Слои: **Framework / infrastructure** (Yii, зависимости) → **Shared** (модули `Forum`, `Gallery`, `Publications`, `Settings`, `Telegram`) → **Application** (`app/`: контроллеры, console-команды, конфигурация)
-- Периодические задачи выполняются в контейнерах `parser` и `telegram` через встроенный cron (графики — переменные `*_CRON_SCHEDULE` в `.env.example`)
+- Слои: **Framework / infrastructure** (Yii, зависимости) → **Shared** (модули `Forum`, `Gallery`, `Publications`, `Settings`, `Telegram`, `Llm`) → **Application** (`app/`: контроллеры, console-команды, конфигурация)
+- Периодические задачи выполняются в контейнерах `parser`, `telegram` и `llm` через supercronic (графики — переменные `*_CRON_SCHEDULE`; основные перечислены в `.env.example`, остальные — в `docker-compose.yml` и `docker/php-cli/entrypoint.sh`)

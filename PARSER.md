@@ -374,7 +374,7 @@ app/
 
 Команда: `yii member-parser/scan [--from=...] [--to=...] [--limit=N]`. Пример: `u=125072` (SergeiKa) — 1399 сообщений, 0 фото, регистрация 2011-12-24; диапазон 125070–125075 — 2 saved, 4 updated, 0 failed.
 
-Контейнер `parser` запускает пять сканеров форума и проход тегов по отдельным расписаниям. Значения по умолчанию (`.env.example` и резервные значения Compose) приведены ниже; при отсутствии `.env` Compose использует `0 4 * * *` для сканера тем и разделов и `*/10 * * * *` для остальных задач. Любое значение можно изменить через `.env`:
+Контейнер `parser` запускает пять сканеров форума и проход тегов по отдельным расписаниям. Резервные значения Compose приведены ниже; при отсутствии `.env` Compose использует `0 4 * * *` для сканера тем и разделов и `*/10 * * * *` для остальных задач. В `.env.example` перечислены только три из шести переменных (`PARSER_CRON_SCHEDULE`, `FORUM_SECTION_PARSER_CRON_SCHEDULE`, `TAG_PARSER_CRON_SCHEDULE`); `FORUM_POST_`, `GALLERY_` и `MEMBER_PARSER_CRON_SCHEDULE` задаются резервными значениями в `docker-compose.yml`. Любое значение можно изменить через `.env`:
 
 ```
 PARSER_CRON_SCHEDULE=*/10 * * * *                  # forum-parser/scan (темы)
@@ -443,11 +443,11 @@ SELECT max(id) FROM topic WHERE updated_at > now() - interval '2 minutes';
 
 ## Периодический запуск
 
-Периодические задачи живут в двух контейнерах, собранных из одного образа: `parser` делает только парсинг форума и простановку тегов, `telegram` — только очередь публикаций (см. «Cron Scheduling» в [PUBLICATIONS.md](PUBLICATIONS.md)).
+Периодические задачи живут в трёх контейнерах, собранных из одного образа: `parser` делает только парсинг форума и простановку тегов, `telegram` — только очередь публикаций, `llm` — очередь стилизации текста (см. «Cron Scheduling» в [PUBLICATIONS.md](PUBLICATIONS.md)).
 
 - `docker/php-cli/Dockerfile` — PHP 8.4-cli, расширения intl/mbstring/pdo_pgsql/zip, supercronic v0.2.29
-- `docker/php-cli/entrypoint.sh` — собирает crontab по переменной `CRON_ROLE` (`parser` — пять сканов форума и простановка тегов, `telegram` — publish-due / delete-due / edit-due / clean-temp) и запускает supercronic; любое другое значение роли завершает контейнер ошибкой
-- `docker-compose.yml` — оба сервиса монтируют тот же volume `./app`, читают те же `DB_*` и зависят от healthcheck postgres; `TELEGRAM_BOT_TOKEN` и расписания очереди передаются только сервису `telegram`, а `FORUM_LOGIN_*` нужны обоим: публикация, собранная из топика, читает форум тем же HTTP-клиентом
+- `docker/php-cli/entrypoint.sh` — собирает crontab по переменной `CRON_ROLE` (`parser` — пять сканов форума и простановка тегов, `telegram` — publish-due / delete-due / edit-due / clean-temp, `llm` — process-jobs и probe-models) и запускает supercronic; допустимые значения роли — `parser`, `telegram`, `llm`, любое другое завершает контейнер ошибкой
+- `docker-compose.yml` — все три сервиса монтируют тот же volume `./app`, читают те же `DB_*` и зависят от healthcheck postgres; `TELEGRAM_BOT_TOKEN` и `TELEGRAM_PUBLISH_CRON_SCHEDULE` передаются сервисам `app` и `telegram` (страница настроек показывает этот интервал), остальные расписания очереди — только `telegram`, а `FORUM_LOGIN_*` нужны `app`, `parser` и `telegram`: публикация, собранная из топика, читает форум тем же HTTP-клиентом
 
 Расписание задаётся в `.env`:
 
@@ -502,7 +502,7 @@ docker compose exec app tail -f runtime/logs/app.log
 docker compose exec app sh -c "grep forum-parser runtime/logs/app.log | tail -20"
 ```
 
-Файл доступен и с хоста: `H:\s\Work_awd\app\runtime\logs\app.log` (можно открыть в PhpStorm).
+Файл доступен и с хоста: `E:\SERVER\Work_awd\app\runtime\logs\app.log` (можно открыть в PhpStorm).
 
 Формат записи: timestamp, уровень, категория `forum-parser`, сообщение и JSON-контекст (`topic_id`, `error`, счётчики финальной статистики `Forum scan finished`). Пропуск запуска из-за блокировки пишется как warning `Forum scan is already running, launch skipped.`
 
@@ -526,7 +526,7 @@ docker compose exec app sh -c "grep forum-parser runtime/logs/app.log | tail -20
 - Парсер профилей, диапазон 125070–125075: 6 обработано, 2 saved, 4 updated, 0 not found, 0 failed; авторизация под учётной записью из `.env` — профили гостю недоступны, клиент логинится автоматически и держит сессию
 - `vendor/bin/phpstan` — 0 ошибок в новых файлах разделов и тегов; общий прогон по `phpstan.neon` даёт прежние ошибки вне этой задачи
 - `vendor/bin/phpcs` — 0 замечаний в новых файлах (`commands`, `shared`, `tests`); миграции в проверяемый набор `phpcs.xml.dist` не входят
-- `vendor/bin/codecept run Unit` на `yii_test` — `OK (392 tests, 1284 assertions)`; в набор входят 20 новых тестов (56 проверок) разбора раздела, извлечения стран, сканера разделов и прохода тегов
+- `vendor/bin/codecept run Unit` на `yii_test` — `OK (529 tests, 1715 assertions)` (последний зафиксированный в документации прогон); в набор входят 20 новых тестов (56 проверок) разбора раздела, извлечения стран, сканера разделов и прохода тегов
 
 ## Тесты
 
