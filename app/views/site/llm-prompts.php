@@ -21,8 +21,8 @@ $templateCount = count($templates);
             <div class="card-header d-flex justify-content-between align-items-center mt-2">
                 <h5 class="card-title">Промты LLM</h5>
                 <div class="d-flex gap-2">
-                    <?= Html::a('<i class="bi bi-gear me-1"></i>Настройки промтов', ['site/settings'], ['class' => 'btn btn-outline-secondary btn-sm']) ?>
-                    <?= Html::a('<i class="bi bi-chat-dots me-1"></i>Диалог с ИИ', ['site/publications'], ['class' => 'btn btn-primary btn-sm']) ?>
+                    <?= Html::a('<i class="bi bi-gear me-1"></i>Настройки промтов', ['site/settings'], ['class' => 'btn btn-outline-secondary']) ?>
+                    <?= Html::a('<i class="bi bi-chat-dots me-1"></i>Диалог с ИИ', ['site/publications'], ['class' => 'btn btn-primary']) ?>
                 </div>
             </div>
             <div class="card-body">
