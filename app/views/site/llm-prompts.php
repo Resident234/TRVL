@@ -33,7 +33,7 @@ $templateCount = count($templates);
 
                 <!-- Row start -->
                 <div class="row gx-4 kanban-board">
-                    <div class="col-xxl-6 col-sm-6 col-12">
+                    <div class="col-xxl-4 col-sm-4 col-12">
                         <div class="card h-100 border border-warning">
                             <div class="card-header d-flex align-items-center justify-content-between">
                                 <div class="d-flex align-items-center gap-2">
@@ -63,7 +63,7 @@ $templateCount = count($templates);
                         </div>
                     </div>
 
-                    <div class="col-xxl-6 col-sm-6 col-12">
+                    <div class="col-xxl-8 col-sm-8 col-12">
                         <div class="card h-100 border border-success">
                             <div class="card-header d-flex align-items-center justify-content-between">
                                 <div class="d-flex align-items-center gap-2">
