@@ -24,6 +24,13 @@ final class LlmJobData
 
     public const KIND_STYLE = 'style';
 
+    /**
+     * The order of a job that rewrites the whole publication at once. A part of
+     * the form never has a negative number, so the all-parts row cannot be
+     * mistaken for one of them.
+     */
+    public const PART_ORDER_ALL = -1;
+
     public function __construct(
         public readonly int $id = 0,
         public readonly string $status = self::QUEUED,

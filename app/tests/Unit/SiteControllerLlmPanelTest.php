@@ -675,4 +675,125 @@ final class SiteControllerLlmPanelTest extends Unit
         $this->assertSame('Группа частей не названа.', $data['error']);
         $this->assertSame([], $this->_history->calls);
     }
+
+    // --- the modes over all parts at once -----------------------------------
+
+    private const PARTS = '[{"text":"Привет мир.","formatting":"[]"},{"text":"Второй абзац.","formatting":"[]"}]';
+
+    private const PARTS_ANSWER = '{"parts":[{"text":"Привет, мир.","entities":[]},{"text":"Второй абзац.","entities":[]}]}';
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function partsBody(array $extra = []): array
+    {
+        return $extra + [
+            'llmPartGroupId' => self::GROUP,
+            'llmParts' => self::PARTS,
+        ];
+    }
+
+    public function testSpellingOverAllPartsAnswersOneTextPerPart(): void
+    {
+        $controller = $this->controller([self::PARTS_ANSWER], [], $this->partsBody());
+
+        $data = $this->data($controller->actionLlmSpelling());
+
+        $this->assertTrue($data['ok']);
+        $this->assertCount(2, $data['parts']);
+        $this->assertSame('Привет, мир.', $data['parts'][0]['text']);
+        $this->assertSame('Второй абзац.', $data['parts'][1]['text']);
+        $this->assertSame(1, $this->_stub->calls);
+
+        $user = (string) $this->_stub->seen[0][1]['content'];
+        $this->assertStringContainsString('<parts count="2">', $user);
+        $this->assertStringContainsString('Второй абзац.', $user);
+    }
+
+    public function testSpellingRefusesABrokenAllPartsPayload(): void
+    {
+        $body = $this->partsBody(['llmParts' => 'не json']);
+
+        $data = $this->data($this->controller([self::PARTS_ANSWER], [], $body)->actionLlmSpelling());
+
+        $this->assertFalse($data['ok']);
+        $this->assertStringContainsString('Части не разбираются', $data['error']);
+        $this->assertSame(0, $this->_stub->calls);
+    }
+
+    public function testStyleQueuesTheWholePublicationAsOneRow(): void
+    {
+        $controller = $this->controller([], [], $this->partsBody());
+
+        $data = $this->data($controller->actionLlmStyle());
+
+        $this->assertTrue($data['ok']);
+        $this->assertSame(1, $data['jobId']);
+        $this->assertSame(LlmJobData::PART_ORDER_ALL, $data['partOrder']);
+        $this->assertSame(2, $data['partsCount']);
+        $this->assertSame(['enqueue'], $this->_queue->calls);
+
+        $row = $this->_queue->queued[0];
+        $this->assertSame(LlmJobData::PART_ORDER_ALL, $row->partOrder);
+        $this->assertSame('[]', $row->sourceFormatting);
+
+        $decoded = json_decode($row->sourceText, true);
+        $this->assertSame('Второй абзац.', $decoded['parts'][1]['text']);
+    }
+
+    public function testChatOverAllPartsKeepsOneDialogRow(): void
+    {
+        $body = $this->partsBody(['llmCommand' => 'сократи текст']);
+        $controller = $this->controller([self::PARTS_ANSWER], [], $body);
+
+        $data = $this->data($controller->actionLlmChat());
+
+        $this->assertTrue($data['ok']);
+        $this->assertSame(LlmJobData::PART_ORDER_ALL, $data['partOrder']);
+        $this->assertCount(2, $data['parts']);
+        $this->assertSame(1, $data['userId']);
+        $this->assertSame(2, $data['assistantId']);
+
+        $this->assertSame(['latest', 'append', 'append'], $this->_history->calls);
+        $this->assertSame(LlmJobData::PART_ORDER_ALL, $this->_history->rows[0]->partOrder);
+        $this->assertSame(LlmJobData::PART_ORDER_ALL, $this->_history->rows[1]->partOrder);
+        $this->assertStringContainsString('Часть 1:', (string) $this->_history->rows[1]->content);
+        $this->assertStringContainsString('Второй абзац.', (string) $this->_history->rows[1]->content);
+    }
+
+    public function testChatOverAllPartsRefusesAnEmptyCommand(): void
+    {
+        $body = $this->partsBody(['llmCommand' => '  ']);
+
+        $data = $this->data($this->controller([self::PARTS_ANSWER], [], $body)->actionLlmChat());
+
+        $this->assertFalse($data['ok']);
+        $this->assertSame('Команда не написана.', $data['error']);
+        $this->assertSame([], $this->_history->calls);
+    }
+
+    public function testStatusAnswersThePartsOfAFinishedRow(): void
+    {
+        $this->_queue->queued[] = new LlmJobData(
+            10,
+            LlmJobData::DONE,
+            LlmJobData::KIND_STYLE,
+            self::GROUP,
+            LlmJobData::PART_ORDER_ALL,
+            self::STYLE,
+            '{"parts":[]}',
+            '[]',
+            "Часть 1:\nПривет, мир.",
+            '{"parts":[{"text":"Привет, мир.","formatting":"[]"},{"text":"Второй абзац.","formatting":"[]"}]}',
+        );
+
+        $controller = $this->controller([], [], [], ['llmJobId' => '10']);
+
+        $data = $this->data($controller->actionLlmStyleStatus());
+
+        $this->assertTrue($data['ok']);
+        $this->assertSame('done', $data['status']);
+        $this->assertCount(2, $data['parts']);
+        $this->assertSame('Второй абзац.', $data['parts'][1]['text']);
+    }
 }

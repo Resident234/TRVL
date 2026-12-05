@@ -73,6 +73,23 @@ final class LlmJobProcessorTest extends Unit
     }
 
     /**
+     * @param array<int, array{text: string, formatting: string}> $parts
+     */
+    private function partsJob(int $id, array $parts): LlmJobData
+    {
+        return new LlmJobData(
+            $id,
+            LlmJobData::QUEUED,
+            LlmJobData::KIND_STYLE,
+            self::GROUP,
+            LlmJobData::PART_ORDER_ALL,
+            self::STYLE,
+            (string) json_encode(['parts' => $parts], JSON_UNESCAPED_UNICODE),
+            '[]',
+        );
+    }
+
+    /**
      * gmdate пишет UTC, а strtotime читает строку в поясе машины. Единица теста —
      * контейнер с его UTC, но `UTC` в конце строки держит проверку верной и на
      * хосте в другом поясе.
@@ -210,5 +227,28 @@ final class LlmJobProcessorTest extends Unit
 
         $this->assertGreaterThanOrEqual(259200, $this->secondsAgo($this->_queue->purgedBefore));
         $this->assertLessThan(259205, $this->secondsAgo($this->_queue->purgedBefore));
+    }
+
+    public function testAnAllPartsRowKeepsOneAnswerPerPart(): void
+    {
+        $this->_queue->queued[] = $this->partsJob(11, [
+            ['text' => 'Привет мир.', 'formatting' => '[]'],
+            ['text' => 'Второй абзац.', 'formatting' => '[]'],
+        ]);
+
+        $stats = $this->processor([
+            self::PORTRAIT,
+            '{"parts":[{"text":"Ну здравствуй, братишка.","entities":[]},{"text":"Второй абзац.","entities":[]}]}',
+        ])->drain();
+
+        $this->assertSame(1, $stats['done']);
+        $this->assertSame(2, $this->_stub->calls);
+
+        $done = $this->_queue->done[0];
+        $this->assertSame(11, $done['id']);
+        $decoded = json_decode($done['formatting'], true);
+        $this->assertCount(2, $decoded['parts']);
+        $this->assertSame('Ну здравствуй, братишка.', $decoded['parts'][0]['text']);
+        $this->assertStringContainsString('Часть 2:', $done['text']);
     }
 }

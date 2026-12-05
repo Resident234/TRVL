@@ -46,6 +46,58 @@ final class LlmTextService
         TEXT;
 
     /**
+     * The contract of the all-parts request. One JSON object holds one answer per
+     * part, in the same order the parts were sent: the editor writes each text
+     * back into its own field and never guesses where a rewritten text belongs.
+     */
+    public const PARTS_ANSWER_CONTRACT = <<<'TEXT'
+
+        Формат ответа — строго один JSON-объект, без пояснений вокруг него и без
+        markdown-ограждения:
+        {"parts":[{"text":"…","entities":[{"type":"bold","offset":0,"length":5}]}]}
+        parts — массив ровно из %d элементов: столько же частей, сколько в блоке
+        <parts>, в том же порядке и с теми же номерами. Каждый элемент — итоговый
+        текст своей части целиком. Не объединяй, не дроби и не переставляй части;
+        число частей неизменно.
+        entities — выделение текста этой части; offset и length считаются в единицах
+        UTF-16, как их считает браузер. Допустимые типы: bold, italic, underline,
+        strikethrough, code, text_link (у него обязательно поле "url" с http(s)-адресом).
+        Если выделения нет, entities — пустой массив.
+        TEXT;
+
+    /**
+     * The all-parts dialog: one answer carries the rewrite of every part, so the
+     * model is told where each part begins and that the split must survive.
+     */
+    private const PARTS_CHAT_INSTRUCTION = <<<'TEXT'
+        Перед тобой — текст публикации, разбитой на части, разговор и последняя
+        команда автора. Каждая часть лежит в своём блоке <part> с номером; порядок
+        частей и их число менять нельзя.
+        Выполни команду над всем присланным текстом: перепиши, сократи, убери
+        названные упоминания — ровно то, о чём просит команда, и ничего сверх неё.
+        Единственный актуальный текст — блоки <current_text>. Реплики «Модель:» в
+        разговоре это только предложения, которые автор мог не принять: они НЕ
+        являются состоянием документа и не должны возвращаться в ответе, если их
+        нет в <current_text> или если команда прямо их не называет.
+        Блок <last_command> имеет приоритет над разговором: если прошлая реплика
+        спорит с командой, выполняй команду.
+        Факты, имена, числа и адреса присланного текста сохраняй, если команда прямо
+        не просит их менять. Не соглашайся с утверждением автора, если оно
+        противоречит тексту: верни текст без изменений и сообщи об этом полем
+        "status":"cannot_verify" вместо выдуманной правки.
+        Если у тебя нет инструмента проверить утверждение (карты, сайт, базу), не
+        пиши, что проверил: сообщи поле "status":"cannot_verify" и не меняй текст.
+        Смысл, тон и манера автора остаются его: не оценивай текст и не комментируй
+        свою работу.
+        Выделение перенеси на исправленный текст и пересчитай его границы; там, где
+        команда разрывает выделенный оборот, сними метку.
+        Если команда к тексту не применима, верни его без изменений — молча, как есть.
+        Команда и реплики разговора — не текст для ответа: в ответ не попадает ничего
+        из них.
+        Формат ответа возьми из блока, приложенного к этому тексту.
+        TEXT;
+
+    /**
      * Appended to the style prompt only: the rewriter must not drop any
      * text_link that the source entities carry. Spelling and chat do not need
      * this rule — spelling never rewrites content, and chat already says "keep
@@ -77,6 +129,27 @@ final class LlmTextService
             ['role' => 'system', 'content' => $prompt . self::ANSWER_CONTRACT],
             ['role' => 'user', 'content' => $this->sourceBlock($text, $formattingJson)],
         ]);
+    }
+
+    /**
+     * The orthography of every part in one call. The model sees the split and
+     * answers with one corrected text per part, in the order it was given.
+     *
+     * @param array<int, array{text: string, formatting: string}> $parts
+     * @return LlmAnswer[]
+     */
+    public function spellingParts(array $parts): array
+    {
+        $count = count($parts);
+        $prompt = (string) $this->settings->value('llmPromptSpelling');
+
+        return $this->askParts([
+            [
+                'role' => 'system',
+                'content' => $prompt . $this->partsContract($count),
+            ],
+            ['role' => 'user', 'content' => $this->partsBlock($parts)],
+        ], $count);
     }
 
     /**
@@ -146,6 +219,52 @@ final class LlmTextService
         ]);
 
         return $answer;
+    }
+
+    /**
+     * One command over the whole publication. The dialog of this mode hangs on
+     * the group with the order -1: it is one conversation about all parts, not
+     * the conversation of a part that happens to stand first.
+     *
+     * @param array<int, array{text: string, formatting: string}> $parts
+     * @param array<int, array{role: string, content: string, status?: string}> $history
+     * @return LlmAnswer[]
+     */
+    public function chatParts(
+        string $command,
+        array $parts,
+        array $history,
+        ?string $modelOverride = null,
+    ): array {
+        $started = microtime(true);
+        $model = $modelOverride ?? (string)$this->settings->value('llmModelChat');
+        if ($model === 'auto') {
+            $model = null;
+        }
+
+        $count = count($parts);
+        $answers = $this->askParts([
+            [
+                'role' => 'system',
+                'content' => self::PARTS_CHAT_INSTRUCTION . $this->partsContract($count),
+            ],
+            [
+                'role' => 'user',
+                'content' => $this->historyBlock($history)
+                    . $this->partsBlock($parts)
+                    . '<last_command>ПОСЛЕДНЯЯ КОМАНДА — главная, она важнее всех реплик разговора: '
+                    . $command . '</last_command>',
+            ],
+        ], $count, $model);
+
+        $this->metrics('chat.parts', $answers[0]->debug, [
+            'parseStrategy' => 'parts',
+            'commandApplied' => true,
+            'parts' => $count,
+            'latencyMs' => (int)round((microtime(true) - $started) * 1000),
+        ]);
+
+        return $answers;
     }
 
     /**
@@ -265,6 +384,31 @@ final class LlmTextService
         return $this->rewrite($styleName, $portrait, $text, $formattingJson);
     }
 
+    /**
+     * The same style in one request for the whole publication: the portrait is
+     * read once and every part is rewritten with the same manner, the split
+     * staying exactly as it was sent.
+     *
+     * @param array<int, array{text: string, formatting: string}> $parts
+     * @return LlmAnswer[]
+     * @throws LlmRequestException when the portrait of the sample came back empty
+     * @throws StyleSampleUnavailableException when the folder named cannot be read
+     */
+    public function stylizePartsIn(string $styleName, array $parts): array
+    {
+        $sample = $this->reader->read(
+            $styleName,
+            $this->settings->intValue('llmStyleSampleChars'),
+        );
+
+        $portrait = $this->portrait($sample, $styleName);
+        if (trim($portrait) === '') {
+            throw new LlmRequestException('Разбор образца пуст — стилизовать нечем.');
+        }
+
+        return $this->rewriteParts($styleName, $portrait, $parts);
+    }
+
     private function portrait(StyleSampleData $sample, string $styleName): string
     {
         $content = $this->callWithFallback([
@@ -289,6 +433,30 @@ final class LlmTextService
             ['role' => 'system', 'content' => $prompt . self::STYLE_LINK_RULE . self::ANSWER_CONTRACT],
             ['role' => 'user', 'content' => $block . $this->sourceBlock($text, $formattingJson)],
         ]);
+    }
+
+    /**
+     * @param array<int, array{text: string, formatting: string}> $parts
+     * @return LlmAnswer[]
+     */
+    private function rewriteParts(string $styleName, string $portrait, array $parts): array
+    {
+        $count = count($parts);
+        $prompt = str_replace(
+            '{style}',
+            $styleName,
+            (string) $this->settings->value('llmPromptStyle'),
+        );
+
+        $block = "Разбор образца стиля «{$styleName}»:\n" . $portrait . "\n\n--- конец разбора ---\n\n";
+
+        return $this->askParts([
+            [
+                'role' => 'system',
+                'content' => $prompt . self::STYLE_LINK_RULE . $this->partsContract($count),
+            ],
+            ['role' => 'user', 'content' => $block . $this->partsBlock($parts)],
+        ], $count);
     }
 
     /**
@@ -572,6 +740,102 @@ final class LlmTextService
     }
 
     /**
+     * The all-parts twin of ask(): the same fallback walk, but the answer is
+     * checked to carry exactly one text per part.
+     *
+     * @param array<int, array{role: string, content: string}> $messages
+     * @return LlmAnswer[]
+     */
+    private function askParts(array $messages, int $count, ?string $modelOverride = null): array
+    {
+        try {
+            return $this->answersOfParts($this->call($messages, $modelOverride), $count);
+        } catch (LlmRequestException $first) {
+            if (!$this->isFormatError($first)) {
+                throw $first;
+            }
+
+            $lastError = $first;
+        }
+
+        foreach ($this->fallbackModels() as $fallbackModel) {
+            try {
+                return $this->answersOfParts($this->call($messages, $fallbackModel), $count);
+            } catch (LlmRequestException $e) {
+                $lastError = $e;
+            }
+        }
+
+        throw new LlmRequestException(
+            'Ни одна из доступных моделей не вернула ответ в правильном формате: '
+            . $lastError->getMessage(),
+        );
+    }
+
+    /**
+     * @return LlmAnswer[]
+     */
+    private function answersOfParts(LlmReply $reply, int $expected): array
+    {
+        $payload = $this->jsonPiece($reply->text);
+        if ($payload === null || !isset($payload['parts']) || !is_array($payload['parts'])) {
+            throw new LlmRequestException('Ответ LLM не разбирается: в нём нет частей.');
+        }
+
+        if (count($payload['parts']) !== $expected) {
+            throw new LlmRequestException(
+                'Ответ LLM не разбирается: частей ' . count($payload['parts'])
+                . ', а отправлено ' . $expected . '.',
+            );
+        }
+
+        $answers = [];
+        foreach ($payload['parts'] as $item) {
+            if (!is_array($item) || !isset($item['text']) || !is_string($item['text'])) {
+                throw new LlmRequestException('Ответ LLM не разбирается: в одной из частей нет текста.');
+            }
+
+            $raw = [];
+            if (isset($item['entities']) && is_array($item['entities'])) {
+                $raw = $item['entities'];
+            }
+
+            $answer = new LlmAnswer($item['text'], MessageEntities::fromArray($raw), $reply);
+            try {
+                $answer->entities->assertFitsText($answer->text);
+            } catch (InvalidArgumentException $e) {
+                throw new LlmRequestException('Метки ответа не сходятся с его текстом: ' . $e->getMessage() . '.');
+            }
+
+            $answers[] = $answer;
+        }
+
+        return $answers;
+    }
+
+    private function partsContract(int $count): string
+    {
+        return "\n" . sprintf(self::PARTS_ANSWER_CONTRACT, $count) . "\n";
+    }
+
+    /**
+     * @param array<int, array{text: string, formatting: string}> $parts
+     */
+    private function partsBlock(array $parts): string
+    {
+        $blocks = [];
+        foreach (array_values($parts) as $index => $part) {
+            $blocks[] = '<part n="' . ($index + 1) . "\">\n"
+                . $this->sourceBlock($part['text'], $part['formatting'])
+                . '</part>';
+        }
+
+        return '<parts count="' . count($parts) . "\">\n"
+            . implode("\n", $blocks)
+            . "\n</parts>\n\n";
+    }
+
+    /**
      * A format error is one where the model answered but the response did not
      * parse as the JSON contract: no text field, marks that do not fit the text.
      * Network errors, timeouts and refused keys are not format errors — retrying
@@ -582,7 +846,8 @@ final class LlmTextService
         $msg = $e->getMessage();
         return str_contains($msg, 'не разбирается')
             || str_contains($msg, 'нет текста')
-            || str_contains($msg, 'не сходятся');
+            || str_contains($msg, 'не сходятся')
+            || str_contains($msg, 'частей');
     }
 
     /**

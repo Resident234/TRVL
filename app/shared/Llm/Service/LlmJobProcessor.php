@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace app\shared\Llm\Service;
 
 use app\shared\Llm\Contract\LlmJobQueueInterface;
+use app\shared\Llm\Dto\LlmAnswer;
 use app\shared\Llm\Dto\LlmJobData;
 use app\shared\Llm\Infrastructure\LlmRequestException;
 use app\shared\Llm\Infrastructure\StyleSampleUnavailableException;
@@ -76,12 +77,21 @@ final class LlmJobProcessor
                         'style' => $job->styleName,
                         'textLength' => mb_strlen($job->sourceText),
                     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'llm.queue');
-                    $answer = $this->text->stylizeIn($job->styleName, $job->sourceText, $job->sourceFormatting);
-                    $this->queue->markDone($job->id, $answer->text, $answer->formattingJson(), $this->now());
+
+                    if ($job->partOrder === LlmJobData::PART_ORDER_ALL) {
+                        $answers = $this->text->stylizePartsIn($job->styleName, $this->partsOf($job));
+                        [$resultText, $resultFormatting] = $this->partsAnswer($answers);
+                    } else {
+                        $answer = $this->text->stylizeIn($job->styleName, $job->sourceText, $job->sourceFormatting);
+                        $resultText = $answer->text;
+                        $resultFormatting = $answer->formattingJson();
+                    }
+
+                    $this->queue->markDone($job->id, $resultText, $resultFormatting, $this->now());
                     \Yii::info((string) json_encode([
                         'event' => 'job_done',
                         'jobId' => $job->id,
-                        'resultLength' => mb_strlen($answer->text),
+                        'resultLength' => mb_strlen($resultText),
                     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'llm.queue');
                     $done++;
                 } catch (LlmRequestException | StyleSampleUnavailableException $e) {
@@ -136,5 +146,63 @@ final class LlmJobProcessor
     private function purgeHorizon(): string
     {
         return gmdate('Y-m-d H:i:s', time() - self::PURGE_AFTER_DAYS * 86400);
+    }
+
+    /**
+     * The parts an all-parts row carries in its source half. The row was built by
+     * the form, so a payload that no longer parses is a broken row rather than a
+     * reason to touch the rest of the queue.
+     *
+     * @return array<int, array{text: string, formatting: string}>
+     */
+    private function partsOf(LlmJobData $job): array
+    {
+        $decoded = json_decode($job->sourceText, true);
+        if (!is_array($decoded) || !isset($decoded['parts']) || !is_array($decoded['parts'])) {
+            throw new LlmRequestException('Задача не несёт частей публикации.');
+        }
+
+        $parts = [];
+        foreach ($decoded['parts'] as $item) {
+            if (!is_array($item) || !isset($item['text']) || !is_string($item['text'])) {
+                throw new LlmRequestException('В задаче одной из частей нет текста.');
+            }
+
+            $parts[] = [
+                'text' => $item['text'],
+                'formatting' => is_string($item['formatting'] ?? null) ? $item['formatting'] : '[]',
+            ];
+        }
+
+        if ($parts === []) {
+            throw new LlmRequestException('Задача не несёт частей публикации.');
+        }
+
+        return $parts;
+    }
+
+    /**
+     * The two halves a done row keeps: the answer as the reader sees it in the
+     * dialog, and the same answer as the machine reads it part by part.
+     *
+     * @param LlmAnswer[] $answers
+     * @return array{0: string, 1: string}
+     */
+    private function partsAnswer(array $answers): array
+    {
+        $lines = [];
+        $parts = [];
+        foreach ($answers as $index => $answer) {
+            $lines[] = 'Часть ' . ($index + 1) . ":\n" . $answer->text;
+            $parts[] = [
+                'text' => $answer->text,
+                'formatting' => $answer->formattingJson(),
+            ];
+        }
+
+        return [
+            implode("\n\n", $lines),
+            (string) json_encode(['parts' => $parts], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ];
     }
 }

@@ -1066,6 +1066,24 @@ $this->registerCss(
     margin-top: .5rem;
 }
 
+/* The main block keeps its place while the parts own their blocks, but its
+   handles are off: a dimmed box says the work has moved down into the parts. */
+.publication-llm-main-box.publication-llm-inactive {
+    opacity: .55;
+}
+
+/* A block cloned into a part stands inside that part's card, so it draws a
+   quieter frame than the main one. */
+.publication-llm-part-panel {
+    border-color: #9fd8a8;
+    background: #f7fff8;
+    margin-top: .75rem;
+}
+
+.publication-llm-part-panel .publication-llm-modes {
+    display: none !important;
+}
+
 CSS
 );
 ?>
@@ -1686,7 +1704,65 @@ CSS
                                     </div>
                                 </div>
 
-                                <div class="publication-llm-box mb-3">
+                                <div class="publication-llm-box publication-llm-main-box mb-3" id="publicationLlmMainBox">
+                                    <?php /* The mode of the panel is a thing of the page, not a record:
+                                            it says who works on the parts of a split publication. The
+                                            three shapes are exclusive: the main block works on the part
+                                            under the caret, every part grows a block of its own, or one
+                                            main block takes all the parts at once. The last shape has
+                                            two ways — the model sees the split and answers part by part,
+                                            or it is asked about each part in turn and never learns that
+                                            the publication is cut. The server learns none of it: the
+                                            page picks the shape and the payloads differ. */ ?>
+                                    <div class="publication-llm-modes mb-2 d-none" id="publicationLlmModes">
+                                        <div class="form-check form-switch mb-1"
+                                             data-bs-toggle="popover" data-bs-trigger="hover"
+                                             data-bs-placement="top-start" data-bs-custom-class="popover-info"
+                                             data-bs-content="Даёт каждой части свой блок ИИ: орфография, стилизация и диалог каждой части работают только с её текстом, а основной блок гаснет. Части, которые появятся после включения, получат свой блок при пересборке.">
+                                            <input class="form-check-input" type="checkbox" role="switch"
+                                                   id="publicationLlmPerPart">
+                                            <label class="form-check-label" for="publicationLlmPerPart">
+                                                <i class="bi bi-columns-gap me-1"></i>Свой блок ИИ у каждой части
+                                            </label>
+                                        </div>
+                                        <div class="ms-4 d-none" id="publicationLlmAllPartsBox">
+                                            <div class="form-check form-switch mb-1"
+                                                 data-bs-toggle="popover" data-bs-trigger="hover"
+                                                 data-bs-placement="top-start" data-bs-custom-class="popover-info"
+                                                 data-bs-content="Один основной блок работает со всеми частями сразу, а не с той, где стоит курсор. Способы ниже решают, увидит ли модель разбиение.">
+                                                <input class="form-check-input" type="checkbox" role="switch"
+                                                       id="publicationLlmAllParts">
+                                                <label class="form-check-label" for="publicationLlmAllParts">
+                                                    <i class="bi bi-collection me-1"></i>Работать со всеми частями сразу
+                                                </label>
+                                            </div>
+                                            <div class="ms-4 d-none" id="publicationLlmAllPartsModes">
+                                                <div class="form-check mb-1"
+                                                     data-bs-toggle="popover" data-bs-trigger="hover"
+                                                     data-bs-placement="top-start" data-bs-custom-class="popover-info"
+                                                     data-bs-content="Модель получает все части с их номерами и возвращает ответ по каждой части. Разбиение сохраняется: редактор разложит ответ по тем же частям.">
+                                                    <input class="form-check-input" type="radio"
+                                                           name="publicationLlmPartsStrategy"
+                                                           id="publicationLlmPartsSingle" value="single">
+                                                    <label class="form-check-label" for="publicationLlmPartsSingle">
+                                                        Одним запросом — модель видит разбиение
+                                                    </label>
+                                                </div>
+                                                <div class="form-check mb-1"
+                                                     data-bs-toggle="popover" data-bs-trigger="hover"
+                                                     data-bs-placement="top-start" data-bs-custom-class="popover-info"
+                                                     data-bs-content="Каждая часть уходит в модель отдельным запросом, и модель не знает о разбиении. Части обрабатываются подряд, а ответ каждой ложится в диалог своей части.">
+                                                    <input class="form-check-input" type="radio"
+                                                           name="publicationLlmPartsStrategy"
+                                                           id="publicationLlmPartsEach" value="each">
+                                                    <label class="form-check-label" for="publicationLlmPartsEach">
+                                                        Каждую часть отдельно
+                                                    </label>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
                                     <div class="d-flex flex-wrap justify-content-start gap-2 mb-2" id="publicationLlmControls">
                                         <button type="button" class="btn btn-outline-info btn-sm"
                                                 id="publicationLlmSpelling"
@@ -7742,6 +7818,9 @@ jQuery(document).ready(function () {
             // next caret that lands reads them again.
             llmHistoryPart = -1;
             llmHistoryGroupId = '';
+            // The split may have appeared or gone, so this pass also decides whether
+            // the switches are shown and rebuilds the blocks of the parts.
+            syncLlmModeUi();
             updateAlbumMoves();
             updatePartMoves();
             linkifyParts();
@@ -10856,6 +10935,7 @@ jQuery(document).ready(function () {
         // drawn into the markup by the preparation of the view, so they are read off
         // the drawn handle once here and never asked again: a handle the page drew
         // disabled stays disabled whatever the caret does after it.
+        var llmMainBox = document.getElementById('publicationLlmMainBox');
         var llmStatusBox = document.getElementById('publicationLlmStatus');
         var llmCancelWaitBtn = document.getElementById('publicationLlmCancelWait');
         var llmSpellingBtn = document.getElementById('publicationLlmSpelling');
@@ -10864,6 +10944,17 @@ jQuery(document).ready(function () {
         var llmCommandField = document.getElementById('publicationLlmCommand');
         var llmSendKeyBtn = document.getElementById('publicationLlmSendKey');
         var llmSendBtn = document.getElementById('publicationLlmSend');
+        // The mode of the panel: one main block on the part under the caret, a
+        // block of its own in every part, or one main block over all parts —
+        // either with the split shown to the model or with each part asked apart.
+        var llmModesBox = document.getElementById('publicationLlmModes');
+        var llmPerPartInput = document.getElementById('publicationLlmPerPart');
+        var llmAllPartsBox = document.getElementById('publicationLlmAllPartsBox');
+        var llmAllPartsInput = document.getElementById('publicationLlmAllParts');
+        var llmAllPartsModes = document.getElementById('publicationLlmAllPartsModes');
+        var llmPartsSingleInput = document.getElementById('publicationLlmPartsSingle');
+        var llmPartsEachInput = document.getElementById('publicationLlmPartsEach');
+        var llmPartPanels = [];
         var llmSpellingOff = !!(llmSpellingBtn && llmSpellingBtn.disabled);
         var llmStyleOff = !!(llmStyleBtn && llmStyleBtn.disabled);
         var llmChatOff = llmSpellingOff;
@@ -10875,6 +10966,7 @@ jQuery(document).ready(function () {
         var llmStyleBusy = false;
         var llmChatBusy = false;
         var llmPollTimer = null;
+        var llmStyleToken = 0;
         var llmTemplateTexts = Array.isArray(__LLM_TEMPLATE_TEXTS) ? __LLM_TEMPLATE_TEXTS.slice() : [];
         var llmHistoryPart = -1;
         var llmHistoryGroupId = '';
@@ -10887,13 +10979,19 @@ jQuery(document).ready(function () {
 
         // kind: 'pending' | 'ok' | 'error' | '' (neutral/clear)
         function llmSay(words, kind) {
-            if (!llmStatusBox) {
+            llmSayInto(llmStatusBox, words, kind);
+        }
+
+        // The line beside the handles of a block — the main one or the clone a
+        // part owns. The words are written as text, never as markup.
+        function llmSayInto(box, words, kind) {
+            if (!box) {
                 return;
             }
 
-            llmStatusBox.textContent = '';
+            box.textContent = '';
             if (!words) {
-                llmStatusBox.className = 'small text-muted align-self-center';
+                box.className = 'small text-muted align-self-center';
                 return;
             }
 
@@ -10902,24 +11000,109 @@ jQuery(document).ready(function () {
 
             if (kind === 'pending') {
                 icon.textContent = '⟳ ';
-                llmStatusBox.className = 'small text-secondary align-self-center';
+                box.className = 'small text-secondary align-self-center';
             } else if (kind === 'ok') {
                 icon.textContent = '✓ ';
-                llmStatusBox.className = 'small text-success align-self-center';
+                box.className = 'small text-success align-self-center';
             } else if (kind === 'error') {
                 icon.textContent = '✗ ';
-                llmStatusBox.className = 'small text-danger align-self-center';
+                box.className = 'small text-danger align-self-center';
             } else {
-                llmStatusBox.className = 'small text-muted align-self-center';
+                box.className = 'small text-muted align-self-center';
             }
 
             text.textContent = words;
-            llmStatusBox.appendChild(icon);
-            llmStatusBox.appendChild(text);
+            box.appendChild(icon);
+            box.appendChild(text);
         }
 
         function llmIsSplit() {
             return textParts().length > 1;
+        }
+
+        // Which shape the panel is in. The first switch owns the per-part blocks
+        // and silences the main one; when it is off the second switch offers the
+        // two all-parts ways, and off it leaves the block on the part under the
+        // caret — the shape the page had before the modes.
+        function llmMode() {
+            if (!llmIsSplit() || !llmPerPartInput) {
+                return 'selected';
+            }
+
+            if (llmPerPartInput.checked) {
+                return 'perPart';
+            }
+
+            if (!llmAllPartsInput || !llmAllPartsInput.checked) {
+                return 'selected';
+            }
+
+            return llmPartsEachInput && llmPartsEachInput.checked ? 'allEach' : 'allSingle';
+        }
+
+        function llmModeIsBulk(mode) {
+            return mode === 'allSingle' || mode === 'allEach';
+        }
+
+        // The payload of the all-parts shape: every part with its bare text and
+        // marks, in the order of the form. A part number is not sent — the array
+        // itself is the number, and the answer comes back in the same order.
+        function llmPartsPayload() {
+            var bare = bareParts();
+
+            return bare.fields.map(function (field, index) {
+                return {
+                    text: bare.values[index],
+                    formatting: JSON.stringify(bare.formats[index] || []),
+                };
+            });
+        }
+
+        function llmHasAnyText() {
+            return bareParts().values.some(function (value) {
+                return String(value).trim() !== '';
+            });
+        }
+
+        // The state the reader left the modes in. It lives in the browser only:
+        // the form has no field for it and the record knows nothing of it.
+        var LLM_MODE_KEY = 'publicationLlmMode';
+
+        function readLlmMode() {
+            try {
+                var saved = window.localStorage.getItem(LLM_MODE_KEY);
+                if (!saved) {
+                    return;
+                }
+
+                var state = JSON.parse(saved);
+                if (llmPerPartInput) {
+                    llmPerPartInput.checked = state.perPart === true;
+                }
+                if (llmAllPartsInput) {
+                    llmAllPartsInput.checked = state.allParts === true;
+                }
+                if (llmPartsEachInput) {
+                    llmPartsEachInput.checked = state.strategy === 'each';
+                }
+                if (llmPartsSingleInput) {
+                    llmPartsSingleInput.checked = state.strategy !== 'each';
+                }
+            } catch (error) {
+                // A private window may refuse storage; the defaults are enough.
+            }
+        }
+
+        function saveLlmMode() {
+            try {
+                window.localStorage.setItem(LLM_MODE_KEY, JSON.stringify({
+                    perPart: !!(llmPerPartInput && llmPerPartInput.checked),
+                    allParts: !!(llmAllPartsInput && llmAllPartsInput.checked),
+                    strategy: llmPartsEachInput && llmPartsEachInput.checked ? 'each' : 'single',
+                }));
+            } catch (error) {
+                // Storage is a convenience, not a condition of the panel.
+            }
         }
 
         // The part an answer of the panel belongs to: the field the caret was written
@@ -10963,42 +11146,54 @@ jQuery(document).ready(function () {
         }
 
         function updateLlmControls() {
+            var mode = llmMode();
+            var bulk = llmModeIsBulk(mode);
+            var silent = mode === 'perPart';
             var target = llmTarget();
-            var empty = target === null;
+            var empty = bulk ? !llmHasAnyText() : target === null;
+            var emptyWord = bulk ? 'Все части пусты — править нечего.' : 'Часть пуста — править нечего.';
             var asked = !!(llmCommandField && llmCommandField.value.trim() !== '');
             // The two senders answer to the same four reasons, so the word they both
             // hand back is built once here; a handle with no reason of its own keeps
             // the word its markup wrote.
-            var chatWord = llmChatBusy ? 'Модель уже отвечает.'
-                : (empty && !llmChatOff ? 'Часть пуста — править нечего.'
-                    : (!asked && !llmChatOff ? 'Команда не написана.' : ''));
+            var chatWord = silent ? 'Работа идёт в блоках частей.'
+                : (llmChatBusy ? 'Модель уже отвечает.'
+                    : (empty && !llmChatOff ? emptyWord
+                        : (!asked && !llmChatOff ? 'Команда не написана.' : '')));
 
             if (llmSpellingBtn) {
-                llmSpellingBtn.disabled = llmSpellingOff || empty || llmSpellingBusy;
-                llmSpellingBtn.title = llmSpellingBusy ? 'Проверка уже идёт.'
-                    : (empty && !llmSpellingOff ? 'Часть пуста — править нечего.'
-                        : llmSpellingWord);
+                llmSpellingBtn.disabled = silent || llmSpellingOff || empty || llmSpellingBusy;
+                llmSpellingBtn.title = silent ? 'Работа идёт в блоках частей.'
+                    : (llmSpellingBusy ? 'Проверка уже идёт.'
+                        : (empty && !llmSpellingOff ? emptyWord : llmSpellingWord));
             }
 
             if (llmStyleBtn) {
-                llmStyleBtn.disabled = llmStyleOff || empty || llmStyleBusy;
-                llmStyleBtn.title = llmStyleBusy ? 'Стилизация уже стоит в очереди.'
-                    : (empty && !llmStyleOff ? 'Часть пуста — править нечего.' : llmStyleWord);
+                llmStyleBtn.disabled = silent || llmStyleOff || empty || llmStyleBusy;
+                llmStyleBtn.title = silent ? 'Работа идёт в блоках частей.'
+                    : (llmStyleBusy ? 'Стилизация уже стоит в очереди.'
+                        : (empty && !llmStyleOff ? emptyWord : llmStyleWord));
             }
 
             if (llmCommandField) {
-                llmCommandField.disabled = llmChatOff;
+                llmCommandField.disabled = silent || llmChatOff;
             }
 
             if (llmSendKeyBtn) {
-                llmSendKeyBtn.disabled = llmChatOff || empty || llmChatBusy || !asked;
+                llmSendKeyBtn.disabled = silent || llmChatOff || empty || llmChatBusy || !asked;
                 llmSendKeyBtn.title = chatWord === '' ? llmSendKeyWord : chatWord;
             }
 
             if (llmSendBtn) {
-                llmSendBtn.disabled = llmChatOff || empty || llmChatBusy || !asked;
+                llmSendBtn.disabled = silent || llmChatOff || empty || llmChatBusy || !asked;
                 llmSendBtn.title = chatWord === '' ? llmSendWord : chatWord;
             }
+
+            // Every clone answers to the same caret and the same words as the main
+            // block, so the handles of all of them are restated by the same pass.
+            (llmPartPanels || []).forEach(function (panel) {
+                panel.update();
+            });
         }
 
         // The text a model answered goes through the same hands a fill of the forum
@@ -11024,7 +11219,8 @@ jQuery(document).ready(function () {
         // A line the reader wrote can be kept among the prompts of the settings
         // page. The code of the row is made from the text on the server, so two
         // identical lines find one row; the page only greys out a line it knows
-        // and remembers a new one after the first save.
+        // and remembers a new one after the first save. The title is written by
+        // the model on the server and comes back in the answer of the save.
         function llmTemplateButton(text) {
             var value = String(text).trim();
             var button = document.createElement('button');
@@ -11051,7 +11247,8 @@ jQuery(document).ready(function () {
                     state(true);
                     llmSay(payload.created === false
                         ? 'Этот текст уже сохранён как шаблон.'
-                        : 'Текст сохранён как шаблон промта.', 'ok');
+                        : 'Текст сохранён как шаблон промта'
+                            + (payload.title ? ' «' + payload.title + '»' : '') + '.', 'ok');
                 }).catch(function (error) {
                     llmSay('Не удалось сохранить шаблон: '
                         + (error && error.message ? error.message : error), 'error');
@@ -11062,6 +11259,10 @@ jQuery(document).ready(function () {
         }
 
         function llmAddRow(role, words) {
+            return llmAddRowInto(llmThreadsBox, role, words);
+        }
+
+        function llmAddRowInto(threadsBox, role, words) {
             var row = document.createElement('div');
             var line = document.createElement('div');
             var mark = document.createElement('i');
@@ -11086,16 +11287,16 @@ jQuery(document).ready(function () {
             line.appendChild(body);
             row.appendChild(line);
 
-            if (llmThreadsBox) {
-                llmThreadsBox.appendChild(row);
-                llmScrollDown();
+            if (threadsBox) {
+                threadsBox.appendChild(row);
+                llmScrollDown(threadsBox);
             }
 
             return { row: row, body: body };
         }
 
-        function llmScrollDown() {
-            var scroller = llmThreadsBox ? llmThreadsBox.closest('.scroll350') : null;
+        function llmScrollDown(threadsBox) {
+            var scroller = threadsBox ? threadsBox.closest('.scroll350') : null;
 
             if (!scroller) {
                 return;
@@ -11111,7 +11312,11 @@ jQuery(document).ready(function () {
         // the field, because a queue that answers a minute later meets a form the
         // reader may have cut in two since the press.
         function llmOffer(index, text, formatting, words, assistantId, groupId) {
-            var added = llmAddRow('assistant', words);
+            llmOfferInto(llmThreadsBox, llmSay, index, text, formatting, words, assistantId, groupId);
+        }
+
+        function llmOfferInto(threadsBox, say, index, text, formatting, words, assistantId, groupId) {
+            var added = llmAddRowInto(threadsBox, 'assistant', words);
             var answer = document.createElement('p');
             var box = document.createElement('div');
             var take = document.createElement('button');
@@ -11155,14 +11360,14 @@ jQuery(document).ready(function () {
                 applyLlmAnswer(fields[index], text, formatting);
                 reportOffer(true);
                 box.remove();
-                llmSay(llmIsSplit()
+                say(llmIsSplit()
                     ? 'Принято — часть ' + (index + 1) + ' переписана.'
                     : 'Принято — текст переписан.', 'ok');
             });
             drop.addEventListener('click', function () {
                 reportOffer(false);
                 box.remove();
-                llmSay(llmIsSplit()
+                say(llmIsSplit()
                     ? 'Отклонено — часть ' + (index + 1) + ' осталась.'
                     : 'Отклонено — текст остался.', '');
             });
@@ -11186,9 +11391,103 @@ jQuery(document).ready(function () {
             console.groupEnd();
         }
 
+        // The answers of the all-parts shape, laid into the fields they were asked
+        // about. The array is the number: the first answer belongs to the first
+        // part, the second to the second, and no text is ever placed by guessing.
+        function llmApplyPartsAnswers(answers) {
+            var fields = textParts();
+
+            answers.forEach(function (answer) {
+                if (answer.index >= fields.length) {
+                    return;
+                }
+                applyLlmAnswer(fields[answer.index], answer.text, JSON.parse(answer.formatting || '[]'));
+            });
+        }
+
+        // Orthography over the whole publication. The single-request way lets the
+        // model see the split; the per-part way asks each part apart, and neither
+        // ever lets an answer drift into a neighbour's field.
+        function llmSpellingBulk(mode) {
+            if (llmSpellingBusy || !llmHasAnyText()) {
+                return;
+            }
+
+            llmSpellingBusy = true;
+            updateLlmControls();
+            llmSay(mode === 'allSingle'
+                ? 'Запрос по всем частям одним разом…'
+                : 'Проверяю части по очереди…', 'pending');
+
+            var parts = llmPartsPayload();
+            var work;
+
+            if (mode === 'allSingle') {
+                work = postForJson(__LLM_SPELLING_URL, { llmParts: JSON.stringify(parts) })
+                    .then(function (payload) {
+                        if (payload.ok !== true) {
+                            throw new Error(payload.error || 'ИИ не ответил.');
+                        }
+                        if (!Array.isArray(payload.parts) || payload.parts.length !== parts.length) {
+                            throw new Error('Ответ не совпал с числом частей.');
+                        }
+                        llmLogDebug('Орфография', payload);
+
+                        return payload.parts.map(function (part, index) {
+                            return { index: index, text: part.text, formatting: part.formatting };
+                        });
+                    });
+            } else {
+                var asked = parts.map(function (part, index) {
+                    return { part: part, index: index };
+                }).filter(function (item) {
+                    return item.part.text.trim() !== '';
+                });
+
+                work = Promise.all(asked.map(function (item) {
+                    return postForJson(__LLM_SPELLING_URL, {
+                        llmPartOrder: item.index,
+                        llmText: item.part.text,
+                        llmFormatting: item.part.formatting,
+                    }).then(function (payload) {
+                        if (payload.ok !== true) {
+                            throw new Error(payload.error || 'ИИ не ответил.');
+                        }
+
+                        return {
+                            index: item.index,
+                            text: payload.text,
+                            formatting: payload.formatting,
+                        };
+                    });
+                }));
+            }
+
+            work.then(function (answers) {
+                llmApplyPartsAnswers(answers);
+                llmSay('Правки внесены во все части.', 'ok');
+            }).catch(function (error) {
+                console.error('[LLM] Ошибка проверки орфографии по частям:', error);
+                llmSay('Не удалось: ' + (error && error.message ? error.message : error), 'error');
+                showFlash('error', 'Орфография не проверена: '
+                    + (error && error.message ? error.message : error));
+            }).then(function () {
+                llmSpellingBusy = false;
+                updateLlmControls();
+            });
+        }
+
         // One call, and no row behind it: a check of the orthography answers into the
         // part itself, so the only word the dialog gets is the one beside the handles.
         function llmSpelling() {
+            var mode = llmMode();
+
+            if (llmModeIsBulk(mode)) {
+                llmSpellingBulk(mode);
+
+                return;
+            }
+
             var target = llmTarget();
 
             if (target === null || llmSpellingBusy) {
@@ -11243,6 +11542,236 @@ jQuery(document).ready(function () {
             llmSpellingBtn.addEventListener('click', llmSpelling);
         }
 
+        // The offers of the all-parts stylization: every finished part is shown
+        // beside the answer of the whole request, and the reader takes them one by
+        // one — an answer of part three still lands in part three after a reload.
+        function llmOfferStyledParts(answers, style) {
+            answers.forEach(function (answer) {
+                llmOfferInto(
+                    llmThreadsBox,
+                    llmSay,
+                    answer.index,
+                    answer.text,
+                    JSON.parse(answer.formatting || '[]'),
+                    'Часть ' + (answer.index + 1) + ' стилизована в манере «' + style + '».',
+                );
+            });
+        }
+
+        // Stylization over the whole publication. The single-request way freezes
+        // all parts in one row of the queue; the per-part way puts one row for each
+        // part, in the order the parts stand, so the worker rewrites them one after
+        // another and every answer keeps its own number.
+        function llmStyleBulk(mode) {
+            if (llmStyleBusy || !llmHasAnyText()) {
+                return;
+            }
+
+            llmStyleBusy = true;
+            updateLlmControls();
+            llmSay(mode === 'allSingle'
+                ? 'Ставлю все части в очередь одним разом…'
+                : 'Ставлю части в очередь по очереди…', 'pending');
+
+            var parts = llmPartsPayload();
+            var groupId = llmGroupId();
+
+            if (mode === 'allSingle') {
+                postForJson(__LLM_STYLE_URL, {
+                    llmPartGroupId: groupId,
+                    llmParts: JSON.stringify(parts),
+                }).then(function (payload) {
+                    if (payload.ok !== true) {
+                        throw new Error(payload.error || 'ИИ не ответил.');
+                    }
+                    if (llmCancelWaitBtn) {
+                        llmCancelWaitBtn.classList.remove('d-none');
+                    }
+                    llmSay('В очереди — все части.', 'pending');
+                    llmPollStyleBulkSingle(payload.jobId, payload.style || '', parts.length);
+                }).catch(function (error) {
+                    llmStyleBusy = false;
+                    updateLlmControls();
+                    llmSay('Не удалось: ' + (error && error.message ? error.message : error), 'error');
+                    showFlash('error', 'Стилизация не поставлена в очередь: '
+                        + (error && error.message ? error.message : error));
+                });
+
+                return;
+            }
+
+            var asked = parts.map(function (part, index) {
+                return { part: part, index: index };
+            }).filter(function (item) {
+                return item.part.text.trim() !== '';
+            });
+
+            Promise.all(asked.map(function (item) {
+                return postForJson(__LLM_STYLE_URL, {
+                    llmPartGroupId: groupId,
+                    llmPartOrder: item.index,
+                    llmText: item.part.text,
+                    llmFormatting: item.part.formatting,
+                }).then(function (payload) {
+                    if (payload.ok !== true) {
+                        throw new Error(payload.error || 'ИИ не ответил.');
+                    }
+
+                    return { jobId: payload.jobId, index: item.index, style: payload.style || '' };
+                });
+            })).then(function (jobs) {
+                if (llmCancelWaitBtn) {
+                    llmCancelWaitBtn.classList.remove('d-none');
+                }
+                llmSay('В очереди — ' + jobs.length + ' частей.', 'pending');
+                llmPollStyleBulkEach(jobs, jobs.length ? jobs[0].style : '', 0, [], []);
+            }).catch(function (error) {
+                llmStyleBusy = false;
+                updateLlmControls();
+                llmSay('Не удалось: ' + (error && error.message ? error.message : error), 'error');
+                showFlash('error', 'Стилизация не поставлена в очередь: '
+                    + (error && error.message ? error.message : error));
+            });
+        }
+
+        function llmPollStyleBulkSingle(jobId, style, partsCount) {
+            var token = ++llmStyleToken;
+
+            getForJson(__LLM_STYLE_STATUS_URL, { llmJobId: jobId }).then(function (payload) {
+                if (token !== llmStyleToken) {
+                    return;
+                }
+
+                if (payload.ok !== true) {
+                    throw new Error(payload.error || 'Очередь не ответила.');
+                }
+
+                if (payload.status === 'done') {
+                    if (!Array.isArray(payload.parts) || payload.parts.length !== partsCount) {
+                        throw new Error('Ответ не совпал с числом частей.');
+                    }
+
+                    llmStopPolling();
+                    llmStyleBusy = false;
+                    updateLlmControls();
+                    llmSay('');
+                    llmOfferStyledParts(payload.parts.map(function (part, index) {
+                        return { index: index, text: part.text, formatting: part.formatting };
+                    }), style);
+
+                    return;
+                }
+
+                if (payload.status === 'failed') {
+                    llmStopPolling();
+                    llmStyleBusy = false;
+                    updateLlmControls();
+                    llmSay('Не удалось: ' + (payload.error || 'ИИ не ответил.'), 'error');
+                    showFlash('error', 'Стилизация не удалась: '
+                        + (payload.error || 'ИИ не ответил.'));
+
+                    return;
+                }
+
+                llmSay(payload.status === 'running' ? 'Ответ по всем частям…' : 'В очереди — все части.', 'pending');
+                llmPollTimer = setTimeout(function () {
+                    llmPollStyleBulkSingle(jobId, style, partsCount);
+                }, LLM_POLL_MS);
+            }).catch(function (error) {
+                if (token !== llmStyleToken) {
+                    return;
+                }
+                llmStopPolling();
+                llmStyleBusy = false;
+                updateLlmControls();
+                llmSay('Очередь не отвечает.', 'error');
+                showFlash('error', 'Очередь не отвечает: '
+                    + (error && error.message ? error.message : error));
+            });
+        }
+
+        function llmPollStyleBulkEach(jobs, style, round, answers, failures) {
+            var token = ++llmStyleToken;
+
+            if (jobs.length === 0) {
+                llmPollStyleBulkFinish(style, answers, failures);
+
+                return;
+            }
+
+            Promise.all(jobs.map(function (job) {
+                return getForJson(__LLM_STYLE_STATUS_URL, { llmJobId: job.jobId })
+                    .then(function (payload) {
+                        return { job: job, payload: payload };
+                    });
+            })).then(function (results) {
+                if (token !== llmStyleToken) {
+                    return;
+                }
+
+                var still = [];
+                results.forEach(function (result) {
+                    var payload = result.payload;
+                    if (payload.ok !== true) {
+                        throw new Error(payload.error || 'Очередь не ответила.');
+                    }
+
+                    if (payload.status === 'done') {
+                        answers.push({
+                            index: result.job.index,
+                            text: payload.text,
+                            formatting: payload.formatting,
+                        });
+                    } else if (payload.status === 'failed') {
+                        failures.push({ index: result.job.index, error: payload.error || 'ИИ не ответил.' });
+                    } else {
+                        still.push(result.job);
+                    }
+                });
+
+                if (still.length === 0) {
+                    llmPollStyleBulkFinish(style, answers, failures);
+
+                    return;
+                }
+
+                var doneCount = answers.length + failures.length;
+                llmSay('Ответ — ' + doneCount + ' из ' + (doneCount + still.length) + ' частей…', 'pending');
+                llmPollTimer = setTimeout(function () {
+                    llmPollStyleBulkEach(still, style, round + 1, answers, failures);
+                }, LLM_POLL_MS);
+            }).catch(function (error) {
+                if (token !== llmStyleToken) {
+                    return;
+                }
+                llmStopPolling();
+                llmStyleBusy = false;
+                updateLlmControls();
+                llmSay('Очередь не отвечает.', 'error');
+                showFlash('error', 'Очередь не отвечает: '
+                    + (error && error.message ? error.message : error));
+            });
+        }
+
+        function llmPollStyleBulkFinish(style, answers, failures) {
+            var token = ++llmStyleToken;
+            llmStopPolling();
+            llmStyleBusy = false;
+            updateLlmControls();
+
+            answers.sort(function (a, b) { return a.index - b.index; });
+            llmSay('');
+            llmOfferStyledParts(answers, style);
+
+            if (failures.length > 0) {
+                llmSay('Не удалось стилизовать части: '
+                    + failures.map(function (failure) { return failure.index + 1; }).join(', ')
+                    + '.', 'error');
+                showFlash('error', 'Стилизация не удалась для частей: '
+                    + failures.map(function (failure) { return failure.index + 1; }).join(', ') + '.');
+            }
+        }
+
         // Stylization is the one operation of the panel that does not answer on the
         // spot: a pair of calls of the model and a worker that steps once a minute
         // stand behind it, so the press only puts a row into the queue and the asking
@@ -11250,6 +11779,14 @@ jQuery(document).ready(function () {
         // from the answer of the press, not from the setting as it stands a minute
         // later: the row of the queue froze the style the reader meant.
         function llmStyle() {
+            var mode = llmMode();
+
+            if (llmModeIsBulk(mode)) {
+                llmStyleBulk(mode);
+
+                return;
+            }
+
             var target = llmTarget();
 
             if (target === null || llmStyleBusy) {
@@ -11366,6 +11903,9 @@ jQuery(document).ready(function () {
                 clearTimeout(llmPollTimer);
                 llmPollTimer = null;
             }
+            // A response already in flight must not restart the clock of a wait
+            // the reader has ended or a newer wait has replaced.
+            llmStyleToken += 1;
             if (llmCancelWaitBtn) {
                 llmCancelWaitBtn.classList.add('d-none');
             }
@@ -11387,11 +11927,125 @@ jQuery(document).ready(function () {
             });
         }
 
+        // The dialog over the whole publication. The single-request way gives the
+        // model every part and takes one answer per part back; the per-part way
+        // sends the command to each part apart and keeps the split a secret of the
+        // page. An empty part is not asked about at all — a model has nothing to
+        // rewrite in it — while an all-parts request keeps the count intact.
+        function llmChatBulk(mode) {
+            var command = llmCommandField ? llmCommandField.value.trim() : '';
+
+            if (command === '' || llmChatBusy || !llmHasAnyText()) {
+                return;
+            }
+
+            llmChatBusy = true;
+            var llmChatOk = false;
+            updateLlmControls();
+            llmSay(mode === 'allSingle'
+                ? 'Запрос по всем частям одним разом…'
+                : 'Запрашиваю каждую часть отдельно…', 'pending');
+            llmAddRow('user', command);
+            llmCommandField.value = '';
+            resizeLlmCommand();
+
+            var parts = llmPartsPayload();
+            var groupId = llmGroupId();
+
+            if (mode === 'allSingle') {
+                postForJson(__LLM_CHAT_URL, {
+                    llmPartGroupId: groupId,
+                    llmPartOrder: -1,
+                    llmCommand: command,
+                    llmParts: JSON.stringify(parts),
+                }).then(function (payload) {
+                    if (payload.ok !== true) {
+                        throw new Error(payload.error || 'ИИ не ответил.');
+                    }
+                    if (!Array.isArray(payload.parts) || payload.parts.length !== parts.length) {
+                        throw new Error('Ответ не совпал с числом частей.');
+                    }
+
+                    llmLogDebug('Диалог', payload);
+                    llmChatOk = true;
+                    payload.parts.forEach(function (answer, index) {
+                        llmOffer(index, answer.text, JSON.parse(answer.formatting || '[]'),
+                            'Часть ' + (index + 1) + '.', payload.assistantId, groupId);
+                    });
+                }).catch(function (error) {
+                    console.error('[LLM] Ошибка диалога по всем частям:', error);
+                    llmSay('Ответ не получен.', 'error');
+                    showFlash('error', 'Диалог не задался: '
+                        + (error && error.message ? error.message : error));
+                }).then(function () {
+                    llmChatBusy = false;
+                    updateLlmControls();
+                    if (llmChatOk) {
+                        llmSay('Ответ получен — нажмите «Принять» под ответами.', 'ok');
+                    }
+                });
+
+                return;
+            }
+
+            var asked = parts.map(function (part, index) {
+                return { part: part, index: index };
+            }).filter(function (item) {
+                return item.part.text.trim() !== '';
+            });
+
+            Promise.all(asked.map(function (item) {
+                return postForJson(__LLM_CHAT_URL, {
+                    llmPartGroupId: groupId,
+                    llmPartOrder: item.index,
+                    llmCommand: command,
+                    llmText: item.part.text,
+                    llmFormatting: item.part.formatting,
+                }).then(function (payload) {
+                    if (payload.ok !== true) {
+                        throw new Error(payload.error || 'ИИ не ответил.');
+                    }
+
+                    return {
+                        index: item.index,
+                        text: payload.text,
+                        formatting: payload.formatting,
+                        assistantId: payload.assistantId,
+                    };
+                });
+            })).then(function (answers) {
+                llmChatOk = true;
+                answers.forEach(function (answer) {
+                    llmOffer(answer.index, answer.text, JSON.parse(answer.formatting || '[]'),
+                        'Часть ' + (answer.index + 1) + '.', answer.assistantId, groupId);
+                });
+            }).catch(function (error) {
+                console.error('[LLM] Ошибка диалога по частям:', error);
+                llmSay('Ответ не получен.', 'error');
+                showFlash('error', 'Диалог не задался: '
+                    + (error && error.message ? error.message : error));
+            }).then(function () {
+                llmChatBusy = false;
+                updateLlmControls();
+                if (llmChatOk) {
+                    llmSay('Ответ получен — нажмите «Принять» под ответами.', 'ok');
+                }
+            });
+        }
+
         // One call per question. The reader's sentence is put on the screen the moment
         // it is sent, before the answer, because the wait of a rewrite is longer than
         // the patience of a page: a dialog that shows nothing while the model thinks
         // reads as a handle that did not take the click.
         function llmChat() {
+            var mode = llmMode();
+
+            if (llmModeIsBulk(mode)) {
+                llmChatBulk(mode);
+
+                return;
+            }
+
             var target = llmTarget();
             var command = llmCommandField ? llmCommandField.value.trim() : '';
 
@@ -11462,10 +12116,12 @@ jQuery(document).ready(function () {
         // group, and inventing one to read nothing about would only make the field of
         // the form hold a word nobody meant.
         function llmHistory() {
+            var mode = llmMode();
+            var allParts = mode === 'allSingle';
             var target = llmTarget();
             var groupId = partGroupIdInput ? partGroupIdInput.value : '';
 
-            if (!llmThreadsBox || target === null) {
+            if (!llmThreadsBox || (!allParts && target === null)) {
                 return;
             }
 
@@ -11473,14 +12129,16 @@ jQuery(document).ready(function () {
                 return;
             }
 
+            var index = allParts ? -1 : target.index;
+
             // Skip if we already loaded history for this exact part+group combination:
             // a rebuild resets llmHistoryPart to -1, but if the group and index are
             // the same the content on screen is still correct — no need to reload.
-            if (target.index === llmHistoryPart && groupId === llmHistoryGroupId) {
+            if (index === llmHistoryPart && groupId === llmHistoryGroupId) {
                 return;
             }
 
-            llmHistoryPart = target.index;
+            llmHistoryPart = index;
             llmHistoryGroupId = groupId;
 
             // A read of the dialog that comes back after a newer one has been asked
@@ -11488,7 +12146,7 @@ jQuery(document).ready(function () {
             // and only the read still current may say that nothing came of it.
             llmHistoryToken += 1;
             var token = llmHistoryToken;
-            getForJson(__LLM_HISTORY_URL, { llmPartGroupId: groupId, llmPartOrder: target.index })
+            getForJson(__LLM_HISTORY_URL, { llmPartGroupId: groupId, llmPartOrder: index })
                 .then(function (payload) {
                     if (token !== llmHistoryToken) {
                         return;
@@ -11552,6 +12210,482 @@ jQuery(document).ready(function () {
         // The caret moves between the parts by a click, and the dialog follows it: the
         // conversation the reader sees is the conversation of the part he is looking at.
         partsBox.addEventListener('focusin', llmHistory);
+
+        // --- the block of one part ---------------------------------------------
+        //
+        // When the reader hands every part its own block, the main panel becomes a
+        // dimmed shell and each part receives a clone of it. The clone speaks only
+        // about the part it stands in: its index is fixed at the moment of the
+        // rebuild, and every request it sends names that part alone.
+
+        function llmPartField(index) {
+            var bare = bareParts();
+
+            if (index >= bare.fields.length) {
+                return null;
+            }
+
+            return {
+                index: index,
+                field: bare.fields[index],
+                text: bare.values[index],
+                formatting: bare.formats[index],
+            };
+        }
+
+        function llmPartHistoryInto(panel) {
+            var groupId = partGroupIdInput ? partGroupIdInput.value : '';
+            if (!panel || !panel.refs.publicationLlmThreads || !/^[a-f0-9]{32}$/.test(groupId)) {
+                return;
+            }
+
+            panel.historyAsked = true;
+            getForJson(__LLM_HISTORY_URL, {
+                llmPartGroupId: groupId,
+                llmPartOrder: panel.index,
+            }).then(function (payload) {
+                if (payload.ok !== true || !Array.isArray(payload.messages)) {
+                    return;
+                }
+
+                panel.refs.publicationLlmThreads.textContent = '';
+                payload.messages.forEach(function (message) {
+                    var mark = message.role === 'assistant' && message.status === 'accepted'
+                        ? ' [принято]'
+                        : (message.role === 'assistant' && message.status === 'rejected'
+                            ? ' [отклонено]' : '');
+                    panel.addRow(message.role === 'user' ? 'user' : 'assistant', message.content + mark);
+                });
+            }).catch(function (error) {
+                console.warn('[LLM] Не удалось прочитать диалог части:', error);
+            });
+        }
+
+        function llmPartStyle(panel) {
+            var target = panel.target();
+
+            if (target === null || String(target.text).trim() === '' || panel.styleBusy) {
+                return;
+            }
+
+            panel.styleBusy = true;
+            panel.update();
+            panel.say('Отправляю часть ' + (panel.index + 1) + ' в очередь…', 'pending');
+            postForJson(__LLM_STYLE_URL, {
+                llmPartGroupId: llmGroupId(),
+                llmPartOrder: panel.index,
+                llmText: target.text,
+                llmFormatting: JSON.stringify(target.formatting),
+            }).then(function (payload) {
+                if (payload.ok !== true) {
+                    throw new Error(payload.error || 'ИИ не ответил.');
+                }
+                if (panel.refs.publicationLlmCancelWait) {
+                    panel.refs.publicationLlmCancelWait.classList.remove('d-none');
+                }
+                panel.say('В очереди — часть ' + (panel.index + 1) + '.', 'pending');
+                llmPartPollStyle(panel, payload.jobId, payload.style || '');
+            }).catch(function (error) {
+                panel.styleBusy = false;
+                panel.update();
+                panel.say('Не удалось: ' + (error && error.message ? error.message : error), 'error');
+                showFlash('error', 'Стилизация не поставлена в очередь: '
+                    + (error && error.message ? error.message : error));
+            });
+        }
+
+        function llmPartPollStyle(panel, jobId, style) {
+            var token = ++panel.styleToken;
+
+            getForJson(__LLM_STYLE_STATUS_URL, { llmJobId: jobId }).then(function (payload) {
+                if (token !== panel.styleToken) {
+                    return;
+                }
+                if (payload.ok !== true) {
+                    throw new Error(payload.error || 'Очередь не ответила.');
+                }
+
+                if (payload.status === 'done') {
+                    llmPartStopWait(panel);
+                    panel.styleBusy = false;
+                    panel.update();
+                    panel.say('');
+                    llmOfferInto(
+                        panel.refs.publicationLlmThreads,
+                        panel.say,
+                        panel.index,
+                        payload.text,
+                        JSON.parse(payload.formatting || '[]'),
+                        'Стилизовано в манере «' + style + '».',
+                    );
+
+                    return;
+                }
+
+                if (payload.status === 'failed') {
+                    llmPartStopWait(panel);
+                    panel.styleBusy = false;
+                    panel.update();
+                    panel.say('Не удалось: ' + (payload.error || 'ИИ не ответил.'), 'error');
+                    showFlash('error', 'Стилизация не удалась: '
+                        + (payload.error || 'ИИ не ответил.'));
+
+                    return;
+                }
+
+                panel.say(payload.status === 'running'
+                    ? 'Ответ — часть ' + (panel.index + 1) + '…'
+                    : 'В очереди — часть ' + (panel.index + 1) + '.', 'pending');
+                panel.pollTimer = setTimeout(function () {
+                    llmPartPollStyle(panel, jobId, style);
+                }, LLM_POLL_MS);
+            }).catch(function (error) {
+                if (token !== panel.styleToken) {
+                    return;
+                }
+                llmPartStopWait(panel);
+                panel.styleBusy = false;
+                panel.update();
+                panel.say('Очередь не отвечает.', 'error');
+                showFlash('error', 'Очередь не отвечает: '
+                    + (error && error.message ? error.message : error));
+            });
+        }
+
+        function llmPartStopWait(panel) {
+            if (panel.pollTimer !== null) {
+                clearTimeout(panel.pollTimer);
+                panel.pollTimer = null;
+            }
+            panel.styleToken += 1;
+            if (panel.refs.publicationLlmCancelWait) {
+                panel.refs.publicationLlmCancelWait.classList.add('d-none');
+            }
+        }
+
+        function llmPartSpelling(panel) {
+            var target = panel.target();
+
+            if (target === null || String(target.text).trim() === '' || panel.spellingBusy) {
+                return;
+            }
+
+            panel.spellingBusy = true;
+            panel.update();
+            panel.say('Запрос — часть ' + (panel.index + 1) + '…', 'pending');
+            postForJson(__LLM_SPELLING_URL, {
+                llmPartOrder: panel.index,
+                llmText: target.text,
+                llmFormatting: JSON.stringify(target.formatting),
+            }).then(function (payload) {
+                if (payload.ok !== true) {
+                    throw new Error(payload.error || 'ИИ не ответил.');
+                }
+
+                llmLogDebug('Орфография', payload);
+                applyLlmAnswer(target.field, payload.text, JSON.parse(payload.formatting || '[]'));
+                panel.say('Правки внесены в часть ' + (panel.index + 1) + '.', 'ok');
+            }).catch(function (error) {
+                console.error('[LLM] Ошибка проверки орфографии части:', error);
+                panel.say('Не удалось: ' + (error && error.message ? error.message : error), 'error');
+                showFlash('error', 'Орфография не проверена: '
+                    + (error && error.message ? error.message : error));
+            }).then(function () {
+                panel.spellingBusy = false;
+                panel.update();
+            });
+        }
+
+        function llmPartChat(panel) {
+            var target = panel.target();
+            var command = panel.refs.publicationLlmCommand
+                ? panel.refs.publicationLlmCommand.value.trim()
+                : '';
+
+            if (target === null || command === '' || panel.chatBusy) {
+                return;
+            }
+
+            panel.chatBusy = true;
+            panel.update();
+            panel.say('Запрос — часть ' + (panel.index + 1) + '…', 'pending');
+            panel.addRow('user', command);
+            panel.refs.publicationLlmCommand.value = '';
+            panel.resize();
+
+            postForJson(__LLM_CHAT_URL, {
+                llmPartGroupId: llmGroupId(),
+                llmPartOrder: panel.index,
+                llmCommand: command,
+                llmText: target.text,
+                llmFormatting: JSON.stringify(target.formatting),
+            }).then(function (payload) {
+                if (payload.ok !== true) {
+                    throw new Error(payload.error || 'ИИ не ответил.');
+                }
+
+                llmLogDebug('Диалог', payload);
+                llmOfferInto(
+                    panel.refs.publicationLlmThreads,
+                    panel.say,
+                    panel.index,
+                    payload.text,
+                    JSON.parse(payload.formatting || '[]'),
+                    '',
+                    payload.assistantId,
+                    llmGroupId(),
+                );
+                panel.say('Ответ получен — нажмите «Принять» под ответом.', 'ok');
+            }).catch(function (error) {
+                console.error('[LLM] Ошибка диалога части:', error);
+                panel.say('Ответ не получен.', 'error');
+                showFlash('error', 'Диалог не задался: '
+                    + (error && error.message ? error.message : error));
+            }).then(function () {
+                panel.chatBusy = false;
+                panel.update();
+            });
+        }
+
+        function createLlmPartPanel(refs, index) {
+            var panel = {
+                index: index,
+                refs: refs,
+                spellingBusy: false,
+                styleBusy: false,
+                chatBusy: false,
+                pollTimer: null,
+                styleToken: 0,
+                historyAsked: false,
+                target: function () {
+                    return llmPartField(index);
+                },
+                say: function (words, kind) {
+                    llmSayInto(refs.publicationLlmStatus, words, kind);
+                },
+                addRow: function (role, words) {
+                    return llmAddRowInto(refs.publicationLlmThreads, role, words);
+                },
+                resize: function () {
+                    var field = refs.publicationLlmCommand;
+                    if (!field) {
+                        return;
+                    }
+                    field.style.height = 'auto';
+                    var maxH = 160;
+                    var newH = Math.min(field.scrollHeight, maxH);
+                    field.style.height = newH + 'px';
+                    field.style.overflowY = field.scrollHeight > maxH ? 'auto' : 'hidden';
+                },
+                update: function () {
+                    var target = panel.target();
+                    var live = target !== null;
+                    var empty = !live || String(target.text).trim() === '';
+                    var asked = !!(refs.publicationLlmCommand
+                        && refs.publicationLlmCommand.value.trim() !== '');
+
+                    if (refs.publicationLlmSpelling) {
+                        refs.publicationLlmSpelling.disabled = !live || llmSpellingOff || empty || panel.spellingBusy;
+                        refs.publicationLlmSpelling.title = !live ? 'Части больше нет.'
+                            : (panel.spellingBusy ? 'Проверка уже идёт.'
+                                : (empty && !llmSpellingOff ? 'Часть пуста — править нечего.' : llmSpellingWord));
+                    }
+                    if (refs.publicationLlmStyle) {
+                        refs.publicationLlmStyle.disabled = !live || llmStyleOff || empty || panel.styleBusy;
+                        refs.publicationLlmStyle.title = !live ? 'Части больше нет.'
+                            : (panel.styleBusy ? 'Стилизация уже стоит в очереди.'
+                                : (empty && !llmStyleOff ? 'Часть пуста — править нечего.' : llmStyleWord));
+                    }
+                    if (refs.publicationLlmCommand) {
+                        refs.publicationLlmCommand.disabled = llmChatOff || !live;
+                    }
+                    if (refs.publicationLlmSendKey) {
+                        refs.publicationLlmSendKey.disabled = llmChatOff || !live || empty
+                            || panel.chatBusy || !asked;
+                        refs.publicationLlmSendKey.title = panel.chatBusy ? 'Модель уже отвечает.'
+                            : (empty && !llmChatOff ? 'Часть пуста — править нечего.'
+                                : (!asked && !llmChatOff ? 'Команда не написана.' : llmSendKeyWord));
+                    }
+                    if (refs.publicationLlmSend) {
+                        refs.publicationLlmSend.disabled = llmChatOff || !live || empty
+                            || panel.chatBusy || !asked;
+                    }
+                },
+            };
+
+            if (refs.publicationLlmSpelling) {
+                refs.publicationLlmSpelling.addEventListener('click', function () {
+                    llmPartSpelling(panel);
+                });
+            }
+            if (refs.publicationLlmStyle) {
+                refs.publicationLlmStyle.addEventListener('click', function () {
+                    llmPartStyle(panel);
+                });
+            }
+            if (refs.publicationLlmSendKey) {
+                refs.publicationLlmSendKey.addEventListener('click', function () {
+                    llmPartChat(panel);
+                });
+            }
+            if (refs.publicationLlmSend) {
+                refs.publicationLlmSend.addEventListener('click', function () {
+                    llmPartChat(panel);
+                });
+            }
+            if (refs.publicationLlmCancelWait) {
+                refs.publicationLlmCancelWait.addEventListener('click', function () {
+                    llmPartStopWait(panel);
+                    panel.styleBusy = false;
+                    panel.update();
+                    panel.say('Ожидание ответа прекращено.', '');
+                });
+            }
+            if (refs.publicationLlmCommand) {
+                refs.publicationLlmCommand.addEventListener('keydown', function (event) {
+                    if (event.key === 'Enter' && !event.shiftKey) {
+                        event.preventDefault();
+                        llmPartChat(panel);
+                    }
+                });
+                refs.publicationLlmCommand.addEventListener('input', panel.resize);
+                refs.publicationLlmCommand.addEventListener('input', panel.update);
+            }
+
+            panel.resize();
+            panel.update();
+            llmPartHistoryInto(panel);
+
+            return panel;
+        }
+
+        // The clones are built from the main block after every rebuild of the
+        // parts: a split, a merge or a move hands the new blocks a fresh panel,
+        // while the turn back to one block sweeps all of them away.
+        function syncLlmPartPanels() {
+            if (!partsBox || !llmMainBox) {
+                return;
+            }
+
+            Array.prototype.slice.call(partsBox.querySelectorAll('.publication-llm-part-panel'))
+                .forEach(function (panel) { panel.remove(); });
+            llmPartPanels = [];
+
+            if (llmMode() !== 'perPart' || !llmIsSplit()) {
+                return;
+            }
+
+            textParts().forEach(function (field, index) {
+                var block = field.closest('.publication-text-block');
+                if (!block) {
+                    return;
+                }
+
+                var clone = llmMainBox.cloneNode(true);
+                clone.classList.remove('publication-llm-main-box', 'publication-llm-inactive');
+                clone.classList.add('publication-llm-part-panel');
+                clone.removeAttribute('id');
+
+                var modes = clone.querySelector('#publicationLlmModes');
+                if (modes) {
+                    modes.remove();
+                }
+
+                var refs = {};
+                [
+                    'publicationLlmStatus', 'publicationLlmCancelWait', 'publicationLlmSpelling',
+                    'publicationLlmStyle', 'publicationLlmThreads', 'publicationLlmCommand',
+                    'publicationLlmSendKey', 'publicationLlmSend',
+                ].forEach(function (base) {
+                    refs[base] = clone.querySelector('#' + base);
+                });
+
+                Array.prototype.slice.call(clone.querySelectorAll('[id]')).forEach(function (element) {
+                    element.id = element.id + '--part' + index;
+                });
+                Array.prototype.slice.call(clone.querySelectorAll('label[for]')).forEach(function (label) {
+                    if (label.htmlFor) {
+                        label.htmlFor = label.htmlFor + '--part' + index;
+                    }
+                });
+                Array.prototype.slice.call(clone.querySelectorAll('button, textarea, input'))
+                    .forEach(function (element) {
+                        element.disabled = false;
+                        element.removeAttribute('disabled');
+                    });
+
+                // The copy starts as a blank block of its own: the words of the main
+                // box and its half-written command belong to the caret, not to this
+                // part, and a stale row of another part must not stand here even for
+                // the moment the history is being read.
+                if (refs.publicationLlmStatus) {
+                    refs.publicationLlmStatus.textContent = '';
+                }
+                if (refs.publicationLlmThreads) {
+                    refs.publicationLlmThreads.textContent = '';
+                }
+                if (refs.publicationLlmCommand) {
+                    refs.publicationLlmCommand.value = '';
+                }
+                if (refs.publicationLlmCancelWait) {
+                    refs.publicationLlmCancelWait.classList.add('d-none');
+                }
+
+                block.appendChild(clone);
+                llmPartPanels.push(createLlmPartPanel(refs, index));
+            });
+        }
+
+        // The switches of the modes: the second box appears only while the first is
+        // off, its two ways appear only while it is on, and the main block dims the
+        // moment the parts take their own.
+        function syncLlmModeUi() {
+            // A rebuild of the parts can run before the block of the panel has been
+            // found by this script; the init pass will draw the switches once it has.
+            if (!llmModesBox && !llmMainBox) {
+                return;
+            }
+
+            var split = llmIsSplit();
+
+            if (llmModesBox) {
+                llmModesBox.classList.toggle('d-none', !split);
+            }
+            if (llmAllPartsBox) {
+                llmAllPartsBox.classList.toggle('d-none', !split
+                    || !!(llmPerPartInput && llmPerPartInput.checked));
+            }
+            if (llmAllPartsModes) {
+                llmAllPartsModes.classList.toggle('d-none', !(llmAllPartsInput && llmAllPartsInput.checked));
+            }
+            if (llmMainBox) {
+                llmMainBox.classList.toggle('publication-llm-inactive', llmMode() === 'perPart');
+            }
+
+            updateLlmControls();
+            syncLlmPartPanels();
+
+            // The dialog follows the shape too: the all-parts conversation hangs on
+            // the group with order -1, a part's conversation on that part, and the
+            // per-part blocks carry their own.
+            if (llmMode() !== 'perPart') {
+                llmHistory();
+            }
+        }
+
+        [llmPerPartInput, llmAllPartsInput, llmPartsSingleInput, llmPartsEachInput]
+            .forEach(function (input) {
+                if (!input) {
+                    return;
+                }
+                input.addEventListener('change', function () {
+                    saveLlmMode();
+                    syncLlmModeUi();
+                });
+            });
+
+        readLlmMode();
+        syncLlmModeUi();
 
         updateLlmControls();
         llmHistory();

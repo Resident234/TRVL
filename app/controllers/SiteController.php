@@ -11,6 +11,7 @@ use app\shared\Forum\Contract\ForumRepositoryInterface;
 use app\shared\Forum\Service\ParserSettingsService;
 use app\shared\Llm\Contract\LlmChatRepositoryInterface;
 use app\shared\Llm\Contract\LlmJobQueueInterface;
+use app\shared\Llm\Dto\LlmAnswer;
 use app\shared\Llm\Dto\LlmChatMessageData;
 use app\shared\Llm\Dto\LlmJobData;
 use app\shared\Llm\Infrastructure\LlmRequestException;
@@ -3051,6 +3052,198 @@ class SiteController extends Controller
     }
 
     /**
+     * The parts of the all-parts mode, or null when the caller asked for one
+     * part. The payload is a JSON list because the form has no field of its own
+     * for it: the panel builds it in the browser, and a regular form field would
+     * travel into `publicationText[]` on submit.
+     *
+     * @return array<int, array{text: string, formatting: string}>|null
+     * @throws InvalidArgumentException when the list is not a list of parts
+     */
+    private function llmPartsFromRequest(): ?array
+    {
+        $json = trim((string) $this->request->post('llmParts', ''));
+        if ($json === '') {
+            return null;
+        }
+
+        $decoded = json_decode($json, true);
+        if (!is_array($decoded) || $decoded === [] || count($decoded) > 100) {
+            throw new InvalidArgumentException('Части не разбираются или их слишком много.');
+        }
+
+        $parts = [];
+        foreach ($decoded as $item) {
+            if (!is_array($item) || !isset($item['text']) || !is_string($item['text'])) {
+                throw new InvalidArgumentException('В одной из частей нет текста.');
+            }
+
+            $formatting = $item['formatting'] ?? '[]';
+            $parts[] = [
+                'text' => $item['text'],
+                'formatting' => is_string($formatting) ? $formatting : '[]',
+            ];
+        }
+
+        if (trim(implode('', array_column($parts, 'text'))) === '') {
+            throw new InvalidArgumentException('Все части пусты — править нечего.');
+        }
+
+        return $parts;
+    }
+
+    /**
+     * @param LlmAnswer[] $answers
+     * @return array<int, array{text: string, formatting: string}>
+     */
+    private function llmAnswersPayload(array $answers): array
+    {
+        return array_map(
+            static fn (LlmAnswer $answer): array => [
+                'text' => $answer->text,
+                'formatting' => $answer->formattingJson(),
+            ],
+            $answers,
+        );
+    }
+
+    /**
+     * The single string the history of the all-parts dialog shows: the answer is
+     * one row, so every part is named in it and the reader still sees which text
+     * came back for which part.
+     *
+     * @param LlmAnswer[] $answers
+     */
+    private function llmAnswersAsMessage(array $answers): string
+    {
+        $lines = [];
+        foreach ($answers as $index => $answer) {
+            $lines[] = 'Часть ' . ($index + 1) . ":\n" . $answer->text;
+        }
+
+        return implode("\n\n", $lines);
+    }
+
+    /**
+     * The parts a finished all-parts job carries, or an empty list when the row
+     * failed or its answer does not parse.
+     *
+     * @return array<int, array{text: string, formatting: string}>
+     */
+    private function llmJobParts(?string $json): array
+    {
+        if ($json === null || trim($json) === '') {
+            return [];
+        }
+
+        $decoded = json_decode($json, true);
+        if (!is_array($decoded) || !isset($decoded['parts']) || !is_array($decoded['parts'])) {
+            return [];
+        }
+
+        $parts = [];
+        foreach ($decoded['parts'] as $item) {
+            if (!is_array($item) || !isset($item['text']) || !is_string($item['text'])) {
+                continue;
+            }
+            $parts[] = [
+                'text' => $item['text'],
+                'formatting' => is_string($item['formatting'] ?? null) ? $item['formatting'] : '[]',
+            ];
+        }
+
+        return $parts;
+    }
+
+    /**
+     * One command over the whole publication: the dialog hangs on the group with
+     * the order of the all-parts row, and the answer of the model is one row per
+     * part written back as a single message.
+     *
+     * @param array<int, array{text: string, formatting: string}> $parts
+     */
+    private function llmChatAllParts(string $groupId, string $command, array $parts, string $now): Response
+    {
+        if ($this->llmText === null || $this->llmChat === null) {
+            return $this->llmNothingWired();
+        }
+
+        $history = $this->llmChat->latest(
+            $groupId,
+            LlmJobData::PART_ORDER_ALL,
+            LlmTextService::HISTORY_SHOWN,
+        );
+
+        $userId = $this->llmChat->append(
+            new LlmChatMessageData(
+                0,
+                $groupId,
+                LlmJobData::PART_ORDER_ALL,
+                LlmChatMessageData::ROLE_USER,
+                $command,
+            ),
+            $now,
+        );
+
+        /** @var array<int, array{role: string, content: string, status: string}> $window */
+        $window = array_map(
+            static fn (LlmChatMessageData $message): array => [
+                'role' => $message->role,
+                'content' => $message->content,
+                'status' => $message->status,
+            ],
+            $history,
+        );
+
+        $stickyModel = null;
+        foreach (array_reverse($history) as $previous) {
+            if (
+                $previous->role === LlmChatMessageData::ROLE_ASSISTANT
+                && $previous->model !== null
+                && $previous->model !== ''
+            ) {
+                $stickyModel = $previous->model;
+                break;
+            }
+        }
+
+        try {
+            $answers = $this->llmText->chatParts($command, $parts, $window, $stickyModel);
+        } catch (LlmRequestException $e) {
+            return $this->asJson(['ok' => false, 'error' => $e->getMessage(), 'userId' => $userId]);
+        }
+
+        $message = $this->llmAnswersAsMessage($answers);
+
+        $assistantId = $this->llmChat->append(
+            new LlmChatMessageData(
+                0,
+                $groupId,
+                LlmJobData::PART_ORDER_ALL,
+                LlmChatMessageData::ROLE_ASSISTANT,
+                $message,
+                $message,
+                '[]',
+                $now,
+                LlmChatMessageData::STATUS_PENDING,
+                $answers[0]->debug?->actualModel,
+            ),
+            $now,
+        );
+
+        return $this->asJson([
+            'ok' => true,
+            'partOrder' => LlmJobData::PART_ORDER_ALL,
+            'userId' => $userId,
+            'assistantId' => $assistantId,
+            'parts' => $this->llmAnswersPayload($answers),
+            'text' => $message,
+            'formatting' => '[]',
+            'debug' => $answers[0]->debug?->debug() ?? [],
+        ]);
+    }
+
+    /**
      * Checks the spelling of one part and answers with the text and the marks the
      * field takes. Nothing is written to the record: the reader still holds the
      * form, and the answer lands in the editor of the part the same way the
@@ -3070,6 +3263,26 @@ class SiteController extends Controller
 
         if ($this->llmText === null) {
             return $this->llmNothingWired();
+        }
+
+        try {
+            $parts = $this->llmPartsFromRequest();
+        } catch (InvalidArgumentException $e) {
+            return $this->asJson(['ok' => false, 'error' => $e->getMessage()]);
+        }
+
+        if ($parts !== null) {
+            try {
+                $answers = $this->llmText->spellingParts($parts);
+            } catch (LlmRequestException $e) {
+                return $this->asJson(['ok' => false, 'error' => $e->getMessage()]);
+            }
+
+            return $this->asJson([
+                'ok' => true,
+                'parts' => $this->llmAnswersPayload($answers),
+                'debug' => $answers[0]->debug?->debug() ?? [],
+            ]);
         }
 
         $text = (string) $this->request->post('llmText', '');
@@ -3135,6 +3348,36 @@ class SiteController extends Controller
             return $this->asJson(['ok' => false, 'error' => 'Группа частей не названа.']);
         }
 
+        try {
+            $parts = $this->llmPartsFromRequest();
+        } catch (InvalidArgumentException $e) {
+            return $this->asJson(['ok' => false, 'error' => $e->getMessage()]);
+        }
+
+        if ($parts !== null) {
+            $jobId = $this->llmJobs->enqueue(
+                new LlmJobData(
+                    0,
+                    LlmJobData::QUEUED,
+                    LlmJobData::KIND_STYLE,
+                    $groupId,
+                    LlmJobData::PART_ORDER_ALL,
+                    $panel['style'],
+                    (string) json_encode(['parts' => $parts], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                    '[]',
+                ),
+                gmdate('Y-m-d H:i:s'),
+            );
+
+            return $this->asJson([
+                'ok' => true,
+                'jobId' => $jobId,
+                'partOrder' => LlmJobData::PART_ORDER_ALL,
+                'partsCount' => count($parts),
+                'style' => $panel['style'],
+            ]);
+        }
+
         $partOrder = (int) $this->request->post('llmPartOrder', 0);
         $text = (string) $this->request->post('llmText', '');
         $formatting = (string) $this->request->post('llmFormatting', '[]');
@@ -3194,6 +3437,7 @@ class SiteController extends Controller
             'status' => $job->status,
             'text' => $job->resultText,
             'formatting' => $job->resultFormatting,
+            'parts' => $this->llmJobParts($job->resultFormatting),
             'error' => $job->error,
         ]);
     }
@@ -3234,11 +3478,21 @@ class SiteController extends Controller
             return $this->asJson(['ok' => false, 'error' => 'Команда не написана.']);
         }
 
+        $now = gmdate('Y-m-d H:i:s');
+
+        try {
+            $parts = $this->llmPartsFromRequest();
+        } catch (InvalidArgumentException $e) {
+            return $this->asJson(['ok' => false, 'error' => $e->getMessage()]);
+        }
+
+        if ($parts !== null) {
+            return $this->llmChatAllParts($groupId, $command, $parts, $now);
+        }
+
         if (trim($text) === '') {
             return $this->asJson(['ok' => false, 'error' => 'Часть пуста — править нечего.']);
         }
-
-        $now = gmdate('Y-m-d H:i:s');
 
         $history = $this->llmChat->latest($groupId, $partOrder, LlmTextService::HISTORY_SHOWN);
 
@@ -3376,7 +3630,7 @@ class SiteController extends Controller
     /**
      * Keeps a line the reader wrote in the dialog as a prompt template. This
      * is a local write to the table of templates, apart from the tunables of
-     * the settings page, and needs no connection to the model — it works even
+     * the settings page, and needs no connection to the model - it works even
      * when the buttons that call the model are dark.
      *
      * @return Response
