@@ -49,10 +49,7 @@ $templateCount = count($templates);
                             <div class="card-body d-flex flex-column gap-3">
                                 <?php foreach ($settingsPrompts as $prompt): ?>
                                     <div class="border rounded-3 p-3 h-100">
-                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                                            <h6 class="fw-bold mb-0"><?= Html::encode($prompt['label']) ?></h6>
-                                            <code class="small text-muted"><?= Html::encode($prompt['code']) ?></code>
-                                        </div>
+                                        <h6 class="fw-bold mb-2"><?= Html::encode($prompt['label']) ?></h6>
                                         <?php if ($prompt['hint'] !== ''): ?>
                                             <div class="text-muted small mb-2"><?= Html::encode($prompt['hint']) ?></div>
                                         <?php endif ?>
@@ -80,14 +77,9 @@ $templateCount = count($templates);
                                 </span>
                             </div>
                             <div class="card-body d-flex flex-column gap-3">
-                                <?php foreach ($templates as $code => $text): ?>
+                                <?php foreach ($templates as $text): ?>
                                     <div class="border rounded-3 p-3 h-100">
-                                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
-                                            <span class="fw-semibold small">Шаблон промта</span>
-                                            <code class="small text-muted" title="<?= Html::encode((string)$code) ?>">
-                                                <?= Html::encode(substr((string)$code, -12)) ?>
-                                            </code>
-                                        </div>
+                                        <span class="fw-semibold small d-block mb-2">Шаблон промта</span>
                                         <pre class="mb-0 small bg-light border rounded p-2" style="white-space: pre-wrap; word-break: break-word;"><?= Html::encode($text) ?></pre>
                                     </div>
                                 <?php endforeach ?>
