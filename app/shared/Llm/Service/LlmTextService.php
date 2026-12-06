@@ -294,6 +294,18 @@ final class LlmTextService
     public const MAX_PORTRAIT_CHARS = 1200;
 
     /**
+     * The title of a saved prompt template is free prose, not the JSON contract:
+     * the row only needs a short name for the board of prompts.
+     */
+    private const TEMPLATE_TITLE_INSTRUCTION = <<<'TEXT'
+        Ты придумываешь заголовок для шаблона промта — короткой команды, которую
+        автор сохраняет из диалога с ИИ. Заголовок называет, что этот шаблон делает
+        с текстом: 2–5 слов, до 60 знаков, без кавычек, markdown и точки в конце.
+        Примеры: «Сокращение без потери смысла», «Проверка орфографии»,
+        «Переписать в деловом стиле». Верни только заголовок одной строкой.
+        TEXT;
+
+    /**
      * How many replies the block on the screen keeps and shows: the whole
      * conversation of the part, as far as it fits the scroll of the card.
      */
@@ -413,6 +425,26 @@ final class LlmTextService
         }
 
         return $this->rewriteParts($styleName, $portrait, $parts);
+    }
+
+    /**
+     * A short name for the prompt template the reader keeps from the dialog.
+     * The model sees the text of the template and answers with free prose, so
+     * this call does not use the JSON contract of the editing operations.
+     */
+    public function suggestTemplateTitle(string $text): string
+    {
+        $started = microtime(true);
+        $reply = $this->callWithFallback([
+            ['role' => 'system', 'content' => self::TEMPLATE_TITLE_INSTRUCTION],
+            ['role' => 'user', 'content' => $text],
+        ]);
+
+        $this->metrics('template.title', $reply, [
+            'latencyMs' => (int)round((microtime(true) - $started) * 1000),
+        ]);
+
+        return trim($reply->text);
     }
 
     private function portrait(StyleSampleData $sample, string $styleName): string

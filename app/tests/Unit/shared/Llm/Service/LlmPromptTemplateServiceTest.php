@@ -47,24 +47,52 @@ final class LlmPromptTemplateServiceTest extends Unit
         $this->assertTrue($first['created']);
         $this->assertFalse($second['created']);
         $this->assertSame($first['code'], $second['code']);
-        $this->assertSame('Сократи текст', $repository->values[$first['code']]);
+        $this->assertSame('Сократи текст', $first['title']);
+        $this->assertSame(
+            ['title' => 'Сократи текст', 'text' => 'Сократи текст'],
+            $repository->values[$first['code']],
+        );
         $this->assertSame(1, $repository->saves);
         $this->assertTrue($service->hasPromptTemplate('Сократи текст'));
     }
 
     public function testTheListComesFromTheTemplateTable(): void
     {
-        $repository = new InMemoryLlmPromptTemplateRepository(['anotherCode' => 'другой шаблон']);
+        $repository = new InMemoryLlmPromptTemplateRepository([
+            'anotherCode' => ['title' => 'Другой шаблон', 'text' => 'другой шаблон'],
+        ]);
         $service = $this->service($repository);
         $saved = $service->savePromptTemplate('Сократи текст');
 
         $this->assertSame(
             [
-                'anotherCode' => 'другой шаблон',
-                $saved['code'] => 'Сократи текст',
+                'anotherCode' => ['title' => 'Другой шаблон', 'text' => 'другой шаблон'],
+                $saved['code'] => ['title' => 'Сократи текст', 'text' => 'Сократи текст'],
             ],
             $service->promptTemplates(),
         );
+        $this->assertSame(['другой шаблон', 'Сократи текст'], $service->promptTemplateTexts());
+    }
+
+    public function testTheModelTitleIsKeptAndAnEmptyOneFallsBackToTheText(): void
+    {
+        $repository = new InMemoryLlmPromptTemplateRepository();
+        $service = $this->service($repository);
+
+        $saved = $service->savePromptTemplate(
+            'Проверь орфографию и пунктуацию в тексте',
+            '  «Проверка орфографии»  ',
+        );
+
+        $this->assertSame('Проверка орфографии', $saved['title']);
+        $this->assertSame(
+            ['title' => 'Проверка орфографии', 'text' => 'Проверь орфографию и пунктуацию в тексте'],
+            $repository->values[$saved['code']],
+        );
+
+        $untitled = $service->savePromptTemplate('Перепиши текст короче');
+
+        $this->assertSame('Перепиши текст короче', $untitled['title']);
     }
 
     public function testAnEmptyOrTooLongTemplateIsRefused(): void

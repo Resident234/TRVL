@@ -18,32 +18,37 @@ final class LlmPromptTemplateRepository implements LlmPromptTemplateRepositoryIn
     }
 
     /**
-     * @return array<string, string>
+     * @return array<string, array{title: string, text: string}>
      */
     public function all(): array
     {
         $rows = $this->db
-            ->createCommand('SELECT code, text FROM {{%llm_prompt_template}} ORDER BY code')
+            ->createCommand('SELECT code, title, text FROM {{%llm_prompt_template}} ORDER BY code')
             ->queryAll(PDO::FETCH_ASSOC);
 
         $templates = [];
         foreach ($rows as $row) {
-            $templates[(string)$row['code']] = (string)$row['text'];
+            $templates[(string)$row['code']] = [
+                'title' => (string)$row['title'],
+                'text' => (string)$row['text'],
+            ];
         }
 
         return $templates;
     }
 
-    public function save(string $code, string $text, string $now): void
+    public function save(string $code, string $title, string $text, string $now): void
     {
         $this->db
             ->createCommand(
-                'INSERT INTO {{%llm_prompt_template}} (code, text, created_at, updated_at)'
-                . ' VALUES (:code, :text, :now, :now)'
-                . ' ON CONFLICT (code) DO UPDATE SET text = EXCLUDED.text, updated_at = EXCLUDED.updated_at',
+                'INSERT INTO {{%llm_prompt_template}} (code, title, text, created_at, updated_at)'
+                . ' VALUES (:code, :title, :text, :now, :now)'
+                . ' ON CONFLICT (code) DO UPDATE'
+                . ' SET title = EXCLUDED.title, text = EXCLUDED.text, updated_at = EXCLUDED.updated_at',
             )
             ->bindValues([
                 ':code' => $code,
+                ':title' => $title,
                 ':text' => $text,
                 ':now' => $now,
             ])

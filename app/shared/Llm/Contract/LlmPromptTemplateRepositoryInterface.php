@@ -12,15 +12,15 @@ namespace app\shared\Llm\Contract;
 interface LlmPromptTemplateRepositoryInterface
 {
     /**
-     * Every saved template as code => text.
+     * Every saved template as code => title and text.
      *
-     * @return array<string, string>
+     * @return array<string, array{title: string, text: string}>
      */
     public function all(): array;
 
     /**
      * Writes one template, identified by the digest of its text. A repeat of
-     * the same code only refreshes the text and the timestamp.
+     * the same code only refreshes the title, the text and the timestamp.
      */
-    public function save(string $code, string $text, string $now): void;
+    public function save(string $code, string $title, string $text, string $now): void;
 }

@@ -33,7 +33,7 @@ final class SiteControllerLlmPromptsTest extends Unit
 
     /**
      * @param array<string, string> $settings
-     * @param array<string, string> $templates
+     * @param array<string, array{title: string, text: string}> $templates
      */
     private function controller(array $settings = [], array $templates = []): SiteController
     {
@@ -67,11 +67,11 @@ final class SiteControllerLlmPromptsTest extends Unit
     }
 
     /**
-     * @return array{settingsPrompts: array<int, array{code: string, label: string, hint: string, text: string}>, templates: array<string, string>}
+     * @return array{settingsPrompts: array<int, array{code: string, label: string, hint: string, text: string}>, templates: array<string, array{title: string, text: string}>}
      */
     private function data(SiteController $controller): array
     {
-        /** @var array{settingsPrompts: array<int, array{code: string, label: string, hint: string, text: string}>, templates: array<string, string>} $data */
+        /** @var array{settingsPrompts: array<int, array{code: string, label: string, hint: string, text: string}>, templates: array<string, array{title: string, text: string}>} $data */
         $data = (new ReflectionMethod(SiteController::class, 'llmPromptsData'))->invoke($controller);
 
         return $data;
@@ -97,10 +97,13 @@ final class SiteControllerLlmPromptsTest extends Unit
     {
         $data = $this->data($this->controller(
             ['llmPromptSpelling' => 'Текст корректора'],
-            ['llmPromptTemplate_abc' => 'Шаблон из диалога'],
+            ['llmPromptTemplate_abc' => ['title' => 'Шаблон из диалога', 'text' => 'Шаблон из диалога']],
         ));
 
-        $this->assertSame(['llmPromptTemplate_abc' => 'Шаблон из диалога'], $data['templates']);
+        $this->assertSame(
+            ['llmPromptTemplate_abc' => ['title' => 'Шаблон из диалога', 'text' => 'Шаблон из диалога']],
+            $data['templates'],
+        );
     }
 
     public function testTheBoardWorksWithoutTheTemplateService(): void

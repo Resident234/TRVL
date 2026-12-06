@@ -21,6 +21,10 @@ final class LlmPromptTemplateService
 {
     public const PROMPT_TEMPLATE_PREFIX = 'llmPromptTemplate_';
     public const PROMPT_TEMPLATE_MAX_CHARS = 4000;
+    public const PROMPT_TEMPLATE_TITLE_MAX_CHARS = 120;
+
+    /** How much of the text a template without a model-written title borrows. */
+    private const FALLBACK_TITLE_CHARS = 60;
 
     public function __construct(
         private readonly LlmPromptTemplateRepositoryInterface $repository,
@@ -33,13 +37,27 @@ final class LlmPromptTemplateService
     }
 
     /**
-     * The templates already saved, as code => text.
+     * The templates already saved, as code => title and text.
      *
-     * @return array<string, string>
+     * @return array<string, array{title: string, text: string}>
      */
     public function promptTemplates(): array
     {
         return $this->repository->all();
+    }
+
+    /**
+     * The texts of the saved templates, for the dialog that only needs to know
+     * whether a line is already kept.
+     *
+     * @return string[]
+     */
+    public function promptTemplateTexts(): array
+    {
+        return array_values(array_map(
+            static fn (array $template): string => $template['text'],
+            $this->repository->all(),
+        ));
     }
 
     public function hasPromptTemplate(string $text): bool
@@ -51,9 +69,12 @@ final class LlmPromptTemplateService
      * Stores the text of a dialog line as a prompt template if it is not
      * there yet. A repeat answers with the same code and writes nothing.
      *
-     * @return array{code: string, text: string, created: bool}
+     * The title comes from the model; when it is missing or empty, the start of
+     * the text stands in, so a template is never saved without a heading.
+     *
+     * @return array{code: string, title: string, text: string, created: bool}
      */
-    public function savePromptTemplate(string $text): array
+    public function savePromptTemplate(string $text, string $title = ''): array
     {
         $normalized = trim($text);
         if ($normalized === '' || mb_strlen($normalized) > self::PROMPT_TEMPLATE_MAX_CHARS) {
@@ -64,11 +85,37 @@ final class LlmPromptTemplateService
         }
 
         $code = self::promptTemplateCode($normalized);
-        $created = !isset($this->repository->all()[$code]);
+        $existing = $this->repository->all()[$code] ?? null;
+        $created = $existing === null;
         if ($created) {
-            $this->repository->save($code, $normalized, gmdate('Y-m-d H:i:s'));
+            $title = self::normalizeTitle($title, $normalized);
+            $this->repository->save($code, $title, $normalized, gmdate('Y-m-d H:i:s'));
         }
 
-        return ['code' => $code, 'text' => $normalized, 'created' => $created];
+        return [
+            'code' => $code,
+            'title' => $existing['title'] ?? $title,
+            'text' => $normalized,
+            'created' => $created,
+        ];
+    }
+
+    /**
+     * One line, no markdown and no surrounding quotes, no longer than the
+     * column. An empty title borrows the opening words of the template.
+     */
+    public static function normalizeTitle(string $title, string $text): string
+    {
+        $title = trim((string)preg_replace('/\s+/u', ' ', $title));
+        $title = trim((string)preg_replace('/^[\s"\'`«»“”„]+|[\s"\'`«»“”„]+$/u', '', $title));
+
+        if ($title === '') {
+            $title = trim((string)preg_replace('/\s+/u', ' ', $text));
+            if (mb_strlen($title) > self::FALLBACK_TITLE_CHARS) {
+                $title = mb_substr($title, 0, self::FALLBACK_TITLE_CHARS - 1) . '…';
+            }
+        }
+
+        return mb_substr($title, 0, self::PROMPT_TEMPLATE_TITLE_MAX_CHARS);
     }
 }

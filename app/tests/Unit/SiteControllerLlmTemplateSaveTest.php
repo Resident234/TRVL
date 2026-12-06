@@ -81,7 +81,11 @@ final class SiteControllerLlmTemplateSaveTest extends Unit
         $this->assertTrue($second['ok']);
         $this->assertFalse($second['created']);
         $this->assertSame($first['code'], $second['code']);
-        $this->assertSame('Сократи текст', $repository->values[$first['code']]);
+        $this->assertSame('Сократи текст', $first['title']);
+        $this->assertSame(
+            ['title' => 'Сократи текст', 'text' => 'Сократи текст'],
+            $repository->values[$first['code']],
+        );
     }
 
     public function testAnEmptyLineIsRefused(): void
@@ -94,5 +98,24 @@ final class SiteControllerLlmTemplateSaveTest extends Unit
 
         $this->assertFalse($data['ok']);
         $this->assertSame('Текст шаблона не написан.', $data['error']);
+    }
+
+    public function testTheTitleTypedInTheFormIsSaved(): void
+    {
+        $repository = new InMemoryLlmPromptTemplateRepository();
+        $controller = $this->controller($repository);
+        $controller->request->setBodyParams([
+            'llmCommand' => 'Проверь орфографию и пунктуацию',
+            'llmTitle' => 'Проверка орфографии',
+        ]);
+
+        $data = $this->data($controller->actionLlmTemplateSave());
+
+        $this->assertTrue($data['ok']);
+        $this->assertSame('Проверка орфографии', $data['title']);
+        $this->assertSame(
+            ['title' => 'Проверка орфографии', 'text' => 'Проверь орфографию и пунктуацию'],
+            $repository->values[$data['code']],
+        );
     }
 }

@@ -215,6 +215,7 @@ class SiteController extends Controller
                     'llm-chat' => ['post'],
                     'llm-chat-accept' => ['post'],
                     'llm-template-save' => ['post'],
+                    'llm-template-title' => ['post'],
                     'llm-style-status' => ['get'],
                     'llm-chat-history' => ['get'],
                 ],
@@ -308,7 +309,7 @@ class SiteController extends Controller
     }
 
     /**
-     * @return array{settingsPrompts: array<int, array{code: string, label: string, hint: string, text: string}>, templates: array<string, string>}
+     * @return array{settingsPrompts: array<int, array{code: string, label: string, hint: string, text: string}>, templates: array<string, array{title: string, text: string}>}
      */
     private function llmPromptsData(): array
     {
@@ -983,7 +984,7 @@ class SiteController extends Controller
             'headingNumberCustom' => $this->headingNumberCustom(),
             'headingFormatting' => $this->headingFormatting(),
             'llmPromptTemplates' => $this->promptTemplates !== null
-                ? array_values($this->promptTemplates->promptTemplates())
+                ? $this->promptTemplates->promptTemplateTexts()
                 : [],
             'settings' => $settings,
             'now' => gmdate('Y-m-d H:i:s'),
@@ -3630,8 +3631,9 @@ class SiteController extends Controller
     /**
      * Keeps a line the reader wrote in the dialog as a prompt template. This
      * is a local write to the table of templates, apart from the tunables of
-     * the settings page, and needs no connection to the model - it works even
-     * when the buttons that call the model are dark.
+     * the settings page. The title is asked of the model; when it is not
+     * reachable, the template is still saved under the start of its text, so
+     * the button that keeps a line never goes dark with the model.
      *
      * @return Response
      */
@@ -3646,8 +3648,20 @@ class SiteController extends Controller
             return $this->asJson(['ok' => false, 'error' => 'Текст шаблона не написан.']);
         }
 
+        // The form of the board sends the title the reader typed; a line kept
+        // from the dialog sends none, so the model names it. A repeat of a
+        // saved text is a no-op in the service and keeps its old title.
+        $title = trim((string)$this->request->post('llmTitle', ''));
+        if ($title === '' && $this->llmText !== null && !$this->promptTemplates->hasPromptTemplate($text)) {
+            try {
+                $title = $this->llmText->suggestTemplateTitle($text);
+            } catch (LlmRequestException) {
+                // The template is saved anyway: the service names it from its text.
+            }
+        }
+
         try {
-            $saved = $this->promptTemplates->savePromptTemplate($text);
+            $saved = $this->promptTemplates->savePromptTemplate($text, $title);
         } catch (InvalidArgumentException $e) {
             return $this->asJson(['ok' => false, 'error' => $e->getMessage()]);
         }
@@ -3655,7 +3669,49 @@ class SiteController extends Controller
         return $this->asJson([
             'ok' => true,
             'code' => $saved['code'],
+            'title' => $saved['title'],
             'created' => $saved['created'],
+        ]);
+    }
+
+    /**
+     * A title for the template the reader is adding on the board. The modal
+     * fills its title field with the answer and still lets the reader edit it;
+     * the text is sent as it is, because the model only names the command.
+     *
+     * @return Response
+     */
+    public function actionLlmTemplateTitle(): Response
+    {
+        if ($this->llmText === null) {
+            return $this->asJson(['ok' => false, 'error' => 'Модель недоступна.']);
+        }
+
+        $text = trim((string)$this->request->post('llmCommand', ''));
+        if ($text === '') {
+            return $this->asJson(['ok' => false, 'error' => 'Сначала напишите текст шаблона.']);
+        }
+
+        if (mb_strlen($text) > LlmPromptTemplateService::PROMPT_TEMPLATE_MAX_CHARS) {
+            return $this->asJson([
+                'ok' => false,
+                'error' => 'Текст шаблона длиннее '
+                    . LlmPromptTemplateService::PROMPT_TEMPLATE_MAX_CHARS . ' знаков.',
+            ]);
+        }
+
+        try {
+            $title = $this->llmText->suggestTemplateTitle($text);
+        } catch (LlmRequestException) {
+            return $this->asJson([
+                'ok' => false,
+                'error' => 'Модель не ответила. Заголовок можно написать вручную.',
+            ]);
+        }
+
+        return $this->asJson([
+            'ok' => true,
+            'title' => LlmPromptTemplateService::normalizeTitle($title, $text),
         ]);
     }
 }
