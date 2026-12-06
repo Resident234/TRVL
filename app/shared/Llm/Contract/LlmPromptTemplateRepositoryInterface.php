@@ -23,4 +23,17 @@ interface LlmPromptTemplateRepositoryInterface
      * the same code only refreshes the title, the text and the timestamp.
      */
     public function save(string $code, string $title, string $text, string $now): void;
+
+    /**
+     * Rewrites one template. Its code follows the digest of its new text, so
+     * an edit that changes the words moves the row rather than leaving a code
+     * that no longer names it.
+     */
+    public function update(string $code, string $newCode, string $title, string $text, string $now): void;
+
+    /**
+     * Removes one template by its code. Answers whether a row was there, so a
+     * repeated request of a template already gone is not an error.
+     */
+    public function delete(string $code): bool;
 }

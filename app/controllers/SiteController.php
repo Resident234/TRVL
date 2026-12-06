@@ -216,6 +216,8 @@ class SiteController extends Controller
                     'llm-chat-accept' => ['post'],
                     'llm-template-save' => ['post'],
                     'llm-template-title' => ['post'],
+                    'llm-template-update' => ['post'],
+                    'llm-template-delete' => ['post'],
                     'llm-style-status' => ['get'],
                     'llm-chat-history' => ['get'],
                 ],
@@ -3713,5 +3715,73 @@ class SiteController extends Controller
             'ok' => true,
             'title' => LlmPromptTemplateService::normalizeTitle($title, $text),
         ]);
+    }
+
+    /**
+     * Rewrites one template the reader saved from the dialog. The board opens
+     * the same modal it uses for a new template, filled with the row whose
+     * edit button was pressed; the title and the text are the reader's to
+     * change. The code of the row follows its text, and a text that already
+     * belongs to another template is refused by the service.
+     *
+     * @return Response
+     */
+    public function actionLlmTemplateUpdate(): Response
+    {
+        if ($this->promptTemplates === null) {
+            return $this->asJson(['ok' => false, 'error' => 'Хранилище шаблонов недоступно.']);
+        }
+
+        $code = trim((string)$this->request->post('llmCode', ''));
+        if ($code === '') {
+            return $this->asJson(['ok' => false, 'error' => 'Шаблон не назван.']);
+        }
+
+        $text = trim((string)$this->request->post('llmCommand', ''));
+        if ($text === '') {
+            return $this->asJson(['ok' => false, 'error' => 'Текст шаблона не написан.']);
+        }
+
+        $title = trim((string)$this->request->post('llmTitle', ''));
+
+        try {
+            $saved = $this->promptTemplates->updatePromptTemplate($code, $text, $title);
+        } catch (InvalidArgumentException $e) {
+            return $this->asJson(['ok' => false, 'error' => $e->getMessage()]);
+        }
+
+        return $this->asJson([
+            'ok' => true,
+            'code' => $saved['code'],
+            'title' => $saved['title'],
+        ]);
+    }
+
+    /**
+     * Removes one template the reader saved from the dialog. The board asks
+     * for confirmation in a modal; a template that is already gone answers
+     * with `deleted: false` rather than an error, so two open tabs can both
+     * ask for the same deletion.
+     *
+     * @return Response
+     */
+    public function actionLlmTemplateDelete(): Response
+    {
+        if ($this->promptTemplates === null) {
+            return $this->asJson(['ok' => false, 'error' => 'Хранилище шаблонов недоступно.']);
+        }
+
+        $code = trim((string)$this->request->post('llmCode', ''));
+        if ($code === '') {
+            return $this->asJson(['ok' => false, 'error' => 'Шаблон не назван.']);
+        }
+
+        try {
+            $deleted = $this->promptTemplates->deletePromptTemplate($code);
+        } catch (InvalidArgumentException $e) {
+            return $this->asJson(['ok' => false, 'error' => $e->getMessage()]);
+        }
+
+        return $this->asJson(['ok' => true, 'deleted' => $deleted]);
     }
 }

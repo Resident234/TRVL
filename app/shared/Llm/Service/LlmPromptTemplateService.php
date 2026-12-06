@@ -37,6 +37,19 @@ final class LlmPromptTemplateService
     }
 
     /**
+     * Whether the string is the code of a template: the prefix and the digest
+     * of the text, nothing else. A delete refuses anything of another shape
+     * before the code reaches the table.
+     */
+    public static function isPromptTemplateCode(string $code): bool
+    {
+        return preg_match(
+            '/^' . preg_quote(self::PROMPT_TEMPLATE_PREFIX, '/') . '[a-f0-9]{32}$/',
+            $code,
+        ) === 1;
+    }
+
+    /**
      * The templates already saved, as code => title and text.
      *
      * @return array<string, array{title: string, text: string}>
@@ -98,6 +111,62 @@ final class LlmPromptTemplateService
             'text' => $normalized,
             'created' => $created,
         ];
+    }
+
+    /**
+     * Rewrites one saved template. The title and the text are the reader's;
+     * the code follows the text, because it is the digest of it. A text that
+     * already belongs to another template is refused rather than merged, so
+     * no row loses its own title behind the reader's back.
+     *
+     * @return array{code: string, title: string, text: string}
+     */
+    public function updatePromptTemplate(string $code, string $text, string $title = ''): array
+    {
+        if (!self::isPromptTemplateCode($code)) {
+            throw new InvalidArgumentException('Код шаблона неверен.');
+        }
+
+        $normalized = trim($text);
+        if ($normalized === '' || mb_strlen($normalized) > self::PROMPT_TEMPLATE_MAX_CHARS) {
+            throw new InvalidArgumentException(
+                'Шаблон промта не может быть пустым или длиннее '
+                . self::PROMPT_TEMPLATE_MAX_CHARS . ' знаков.',
+            );
+        }
+
+        $templates = $this->repository->all();
+        if (!isset($templates[$code])) {
+            throw new InvalidArgumentException('Шаблон не найден.');
+        }
+
+        $newCode = self::promptTemplateCode($normalized);
+        if ($newCode !== $code && isset($templates[$newCode])) {
+            throw new InvalidArgumentException('Такой текст уже сохранён в другом шаблоне.');
+        }
+
+        $title = self::normalizeTitle($title, $normalized);
+        $this->repository->update($code, $newCode, $title, $normalized, gmdate('Y-m-d H:i:s'));
+
+        return [
+            'code' => $newCode,
+            'title' => $title,
+            'text' => $normalized,
+        ];
+    }
+
+    /**
+     * Deletes one saved template by its code. A code of another shape is
+     * refused before it reaches the table; a template that is already gone is
+     * not an error, so two open tabs can both ask for the same deletion.
+     */
+    public function deletePromptTemplate(string $code): bool
+    {
+        if (!self::isPromptTemplateCode($code)) {
+            throw new InvalidArgumentException('Код шаблона неверен.');
+        }
+
+        return $this->repository->delete($code);
     }
 
     /**

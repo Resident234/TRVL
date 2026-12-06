@@ -54,4 +54,30 @@ final class LlmPromptTemplateRepository implements LlmPromptTemplateRepositoryIn
             ])
             ->execute();
     }
+
+    public function update(string $code, string $newCode, string $title, string $text, string $now): void
+    {
+        $this->db
+            ->createCommand(
+                'UPDATE {{%llm_prompt_template}}'
+                . ' SET code = :newCode, title = :title, text = :text, updated_at = :now'
+                . ' WHERE code = :code',
+            )
+            ->bindValues([
+                ':code' => $code,
+                ':newCode' => $newCode,
+                ':title' => $title,
+                ':text' => $text,
+                ':now' => $now,
+            ])
+            ->execute();
+    }
+
+    public function delete(string $code): bool
+    {
+        return $this->db
+            ->createCommand('DELETE FROM {{%llm_prompt_template}} WHERE code = :code')
+            ->bindValue(':code', $code)
+            ->execute() > 0;
+    }
 }

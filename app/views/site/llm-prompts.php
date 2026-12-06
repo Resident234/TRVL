@@ -17,8 +17,12 @@ $templateCount = count($templates);
 
 $templateSaveUrl = Url::to(['site/llm-template-save']);
 $templateTitleUrl = Url::to(['site/llm-template-title']);
+$templateUpdateUrl = Url::to(['site/llm-template-update']);
+$templateDeleteUrl = Url::to(['site/llm-template-delete']);
 $templateSaveUrlJson = (string)json_encode($templateSaveUrl, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 $templateTitleUrlJson = (string)json_encode($templateTitleUrl, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+$templateUpdateUrlJson = (string)json_encode($templateUpdateUrl, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+$templateDeleteUrlJson = (string)json_encode($templateDeleteUrl, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 ?>
 <!-- Row start -->
 <div class="row gx-4">
@@ -92,9 +96,34 @@ $templateTitleUrlJson = (string)json_encode($templateTitleUrl, JSON_UNESCAPED_SL
                                 </div>
                             </div>
                             <div class="card-body d-flex flex-column gap-3">
-                                <?php foreach ($templates as $template): ?>
+                                <?php foreach ($templates as $code => $template): ?>
                                     <div class="border rounded-3 p-3 h-100">
-                                        <h6 class="fw-bold mb-2"><?= Html::encode($template['title']) ?></h6>
+                                        <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
+                                            <h6 class="fw-bold mb-0"><?= Html::encode($template['title']) ?></h6>
+                                            <div class="d-flex align-items-center gap-1">
+                                                <button type="button"
+                                                        class="btn btn-outline-success btn-sm"
+                                                        data-bs-toggle="modal"
+                                                        data-bs-target="#llmTemplateModal"
+                                                        data-template-code="<?= Html::encode($code) ?>"
+                                                        data-template-title="<?= Html::encode($template['title']) ?>"
+                                                        data-template-text="<?= Html::encode($template['text']) ?>"
+                                                        title="Редактировать шаблон"
+                                                        aria-label="Редактировать шаблон">
+                                                    <i class="bi bi-pencil"></i>
+                                                </button>
+                                                <button type="button"
+                                                        class="btn btn-outline-danger btn-sm"
+                                                        data-bs-toggle="modal"
+                                                        data-bs-target="#llmTemplateDeleteModal"
+                                                        data-template-code="<?= Html::encode($code) ?>"
+                                                        data-template-title="<?= Html::encode($template['title']) ?>"
+                                                        title="Удалить шаблон"
+                                                        aria-label="Удалить шаблон">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </div>
+                                        </div>
                                         <pre class="mb-0 small bg-light border rounded p-2" style="white-space: pre-wrap; word-break: break-word;"><?= Html::encode($template['text']) ?></pre>
                                     </div>
                                 <?php endforeach ?>
@@ -171,6 +200,36 @@ $templateTitleUrlJson = (string)json_encode($templateTitleUrl, JSON_UNESCAPED_SL
     </div>
 </div>
 
+<!-- Confirmation of the UI kit: one template goes away for good -->
+<div class="modal fade" id="llmTemplateDeleteModal" tabindex="-1"
+     aria-labelledby="llmTemplateDeleteModalLabel" aria-hidden="true"
+     data-csrf-param="<?= Html::encode(Yii::$app->request->csrfParam) ?>"
+     data-csrf-token="<?= Html::encode(Yii::$app->request->csrfToken) ?>">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title text-danger d-flex align-items-center" id="llmTemplateDeleteModalLabel">
+                    <i class="bi bi-trash me-2"></i>Удалить шаблон?
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2">
+                    Шаблон <strong id="llmTemplateDeleteTitle"></strong> будет удалён без возможности
+                    восстановления.
+                </p>
+                <div class="alert alert-danger d-none mb-0" id="llmTemplateDeleteError" role="alert"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                <button type="button" class="btn btn-danger" id="llmTemplateDeleteConfirm">
+                    <i class="bi bi-trash me-1"></i>Удалить
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <?php
 $this->registerJs(<<<JS
 (function () {
@@ -178,6 +237,8 @@ $this->registerJs(<<<JS
 
     var saveUrl = {$templateSaveUrlJson};
     var titleUrl = {$templateTitleUrlJson};
+    var updateUrl = {$templateUpdateUrlJson};
+    var deleteUrl = {$templateDeleteUrlJson};
 
     var form = document.getElementById('llmTemplateForm');
     if (!form) {
@@ -189,6 +250,9 @@ $this->registerJs(<<<JS
     var suggestButton = document.getElementById('llmTemplateSuggestTitle');
     var submitButton = document.getElementById('llmTemplateSubmit');
     var errorBox = document.getElementById('llmTemplateError');
+    var modal = document.getElementById('llmTemplateModal');
+    var modalLabel = document.getElementById('llmTemplateModalLabel');
+    var editingCode = '';
     var csrfParam = form.getAttribute('data-csrf-param');
     var csrfToken = form.getAttribute('data-csrf-token');
 
@@ -227,8 +291,22 @@ $this->registerJs(<<<JS
         });
     }
 
-    document.getElementById('llmTemplateModal').addEventListener('show.bs.modal', function () {
-        form.reset();
+    // The same modal adds a template and edits one: the button that opens it
+    // says which by carrying the code of the row. Without a code the form is
+    // empty, with one it holds the title and the text the reader is changing.
+    modal.addEventListener('show.bs.modal', function (event) {
+        var trigger = event.relatedTarget;
+        editingCode = trigger ? (trigger.getAttribute('data-template-code') || '') : '';
+
+        if (editingCode !== '') {
+            titleInput.value = trigger.getAttribute('data-template-title') || '';
+            textInput.value = trigger.getAttribute('data-template-text') || '';
+            modalLabel.textContent = 'Редактирование шаблона';
+        } else {
+            form.reset();
+            modalLabel.textContent = 'Новый шаблон промта';
+        }
+
         clearError();
     });
 
@@ -270,7 +348,14 @@ $this->registerJs(<<<JS
         submitButton.disabled = true;
         submitButton.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Сохраняю…';
 
-        post(saveUrl, { llmCommand: text, llmTitle: titleInput.value.trim() }).then(function () {
+        var fields = { llmCommand: text, llmTitle: titleInput.value.trim() };
+        var url = saveUrl;
+        if (editingCode !== '') {
+            fields.llmCode = editingCode;
+            url = updateUrl;
+        }
+
+        post(url, fields).then(function () {
             window.location.reload();
         }).catch(function (error) {
             showError(error.message);
@@ -278,6 +363,45 @@ $this->registerJs(<<<JS
             submitButton.innerHTML = original;
         });
     });
+
+    var deleteModal = document.getElementById('llmTemplateDeleteModal');
+    if (deleteModal) {
+        var deleteTitle = document.getElementById('llmTemplateDeleteTitle');
+        var deleteError = document.getElementById('llmTemplateDeleteError');
+        var deleteButton = document.getElementById('llmTemplateDeleteConfirm');
+        var deleteCode = '';
+
+        deleteModal.addEventListener('show.bs.modal', function (event) {
+            var trigger = event.relatedTarget;
+            deleteCode = trigger ? (trigger.getAttribute('data-template-code') || '') : '';
+            deleteTitle.textContent = '«' + (trigger ? (trigger.getAttribute('data-template-title') || '') : '') + '»';
+            deleteError.textContent = '';
+            deleteError.classList.add('d-none');
+            deleteButton.disabled = false;
+            deleteButton.innerHTML = '<i class="bi bi-trash me-1"></i>Удалить';
+        });
+
+        deleteButton.addEventListener('click', function () {
+            if (deleteCode === '') {
+                return;
+            }
+
+            deleteError.textContent = '';
+            deleteError.classList.add('d-none');
+            var original = deleteButton.innerHTML;
+            deleteButton.disabled = true;
+            deleteButton.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Удаляю…';
+
+            post(deleteUrl, { llmCode: deleteCode }).then(function () {
+                window.location.reload();
+            }).catch(function (error) {
+                deleteError.textContent = error.message;
+                deleteError.classList.remove('d-none');
+                deleteButton.disabled = false;
+                deleteButton.innerHTML = original;
+            });
+        });
+    }
 })();
 JS);
 ?>

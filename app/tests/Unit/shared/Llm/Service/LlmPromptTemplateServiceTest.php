@@ -95,6 +95,35 @@ final class LlmPromptTemplateServiceTest extends Unit
         $this->assertSame('Перепиши текст короче', $untitled['title']);
     }
 
+    public function testADeleteRemovesOnlyTheNamedTemplateAndForgivesARepeat(): void
+    {
+        $repository = new InMemoryLlmPromptTemplateRepository();
+        $service = $this->service($repository);
+        $saved = $service->savePromptTemplate('Сократи текст');
+
+        $this->assertTrue($service->deletePromptTemplate($saved['code']));
+        $this->assertFalse($service->hasPromptTemplate('Сократи текст'));
+        $this->assertSame([], $service->promptTemplates());
+        $this->assertFalse($service->deletePromptTemplate($saved['code']));
+        $this->assertSame(2, $repository->deletes);
+    }
+
+    public function testACodeOfAnotherShapeIsRefusedBeforeTheTable(): void
+    {
+        $repository = new InMemoryLlmPromptTemplateRepository([
+            'anotherCode' => ['title' => 'Другой шаблон', 'text' => 'другой шаблон'],
+        ]);
+        $service = $this->service($repository);
+
+        try {
+            $service->deletePromptTemplate('anotherCode');
+            $this->fail('Код другого вида должен отвергаться.');
+        } catch (InvalidArgumentException) {
+            $this->assertSame(0, $repository->deletes);
+            $this->assertArrayHasKey('anotherCode', $repository->values);
+        }
+    }
+
     public function testAnEmptyOrTooLongTemplateIsRefused(): void
     {
         $repository = new InMemoryLlmPromptTemplateRepository();
@@ -112,6 +141,86 @@ final class LlmPromptTemplateServiceTest extends Unit
             $this->fail('Слишком длинный шаблон должен отвергаться.');
         } catch (InvalidArgumentException) {
             $this->assertSame(0, $repository->saves);
+        }
+    }
+
+    public function testAnEditRewritesTheRowAndTheCodeFollowsTheText(): void
+    {
+        $repository = new InMemoryLlmPromptTemplateRepository();
+        $service = $this->service($repository);
+        $saved = $service->savePromptTemplate('Сократи текст', 'Сокращение');
+
+        $edited = $service->updatePromptTemplate(
+            $saved['code'],
+            'Перепиши текст короче',
+            'Короткий пересказ',
+        );
+
+        $newCode = LlmPromptTemplateService::promptTemplateCode('Перепиши текст короче');
+        $this->assertNotSame($saved['code'], $edited['code']);
+        $this->assertSame($newCode, $edited['code']);
+        $this->assertSame(
+            ['title' => 'Короткий пересказ', 'text' => 'Перепиши текст короче'],
+            $repository->values[$newCode],
+        );
+        $this->assertArrayNotHasKey($saved['code'], $repository->values);
+        $this->assertSame(1, $repository->updates);
+        $this->assertTrue($service->hasPromptTemplate('Перепиши текст короче'));
+        $this->assertFalse($service->hasPromptTemplate('Сократи текст'));
+    }
+
+    public function testAnEditThatKeepsTheTextOnlyRenamesTheRow(): void
+    {
+        $repository = new InMemoryLlmPromptTemplateRepository();
+        $service = $this->service($repository);
+        $saved = $service->savePromptTemplate('Сократи текст', 'Сокращение');
+
+        $edited = $service->updatePromptTemplate($saved['code'], 'Сократи текст', 'Новое имя');
+
+        $this->assertSame($saved['code'], $edited['code']);
+        $this->assertSame(
+            ['title' => 'Новое имя', 'text' => 'Сократи текст'],
+            $repository->values[$saved['code']],
+        );
+        $this->assertSame(1, $repository->updates);
+    }
+
+    public function testAnEditRefusesAnEmptyTextAnUnknownCodeAndTheTextOfAnotherTemplate(): void
+    {
+        $repository = new InMemoryLlmPromptTemplateRepository();
+        $service = $this->service($repository);
+        $first = $service->savePromptTemplate('Первый текст');
+        $service->savePromptTemplate('Второй текст');
+
+        try {
+            $service->updatePromptTemplate($first['code'], '   ');
+            $this->fail('Пустой текст должен отвергаться.');
+        } catch (InvalidArgumentException) {
+            $this->assertSame(0, $repository->updates);
+        }
+
+        try {
+            $service->updatePromptTemplate('не код', 'Новый текст');
+            $this->fail('Код другого вида должен отвергаться.');
+        } catch (InvalidArgumentException) {
+            $this->assertSame(0, $repository->updates);
+        }
+
+        try {
+            $service->updatePromptTemplate(
+                LlmPromptTemplateService::promptTemplateCode('Нет такого шаблона'),
+                'Новый текст',
+            );
+            $this->fail('Неизвестный шаблон должен отвергаться.');
+        } catch (InvalidArgumentException) {
+            $this->assertSame(0, $repository->updates);
+        }
+
+        try {
+            $service->updatePromptTemplate($first['code'], 'Второй текст');
+            $this->fail('Текст другого шаблона должен отвергаться.');
+        } catch (InvalidArgumentException) {
+            $this->assertSame(0, $repository->updates);
         }
     }
 }

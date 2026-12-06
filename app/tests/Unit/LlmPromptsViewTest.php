@@ -4,20 +4,25 @@ declare(strict_types=1);
 
 namespace app\tests\Unit;
 
+use app\shared\Llm\Service\LlmPromptTemplateService;
 use Codeception\Test\Unit;
 use Yii;
 use yii\web\Controller;
 use yii\web\View;
 
 /**
- * The board of prompts carries the form that adds a template: a title, the
- * text and the button that asks the model for a title.
+ * The board of prompts carries the form that adds a template (a title, the
+ * text and the button that asks the model for a title), the same modal that
+ * edits one, and a confirmation modal that removes one template.
  */
 final class LlmPromptsViewTest extends Unit
 {
     private ?View $_view = null;
 
-    private function html(): string
+    /**
+     * @param array<string, array{title: string, text: string}> $templates
+     */
+    private function html(array $templates = []): string
     {
         $previous = Yii::$app->controller;
         Yii::$app->controller = new Controller('site', Yii::$app);
@@ -27,7 +32,7 @@ final class LlmPromptsViewTest extends Unit
 
             return $this->_view->renderFile(__DIR__ . '/../../views/site/llm-prompts.php', [
                 'settingsPrompts' => [],
-                'templates' => [],
+                'templates' => $templates,
             ]);
         } finally {
             Yii::$app->controller = $previous;
@@ -46,7 +51,36 @@ final class LlmPromptsViewTest extends Unit
         $this->assertStringContainsString('Придумать заголовок', $html);
     }
 
-    public function testTheModalScriptKnowsBothAddresses(): void
+    public function testEveryTemplateWearsADeleteButtonAndTheBoardHasTheConfirmation(): void
+    {
+        $code = LlmPromptTemplateService::promptTemplateCode('Сократи текст');
+        $html = $this->html([
+            $code => ['title' => 'Сократи текст', 'text' => 'Сократи текст'],
+        ]);
+
+        $this->assertStringContainsString('data-bs-target="#llmTemplateDeleteModal"', $html);
+        $this->assertStringContainsString('data-template-code="' . $code . '"', $html);
+        $this->assertStringContainsString('id="llmTemplateDeleteModal"', $html);
+        $this->assertStringContainsString('id="llmTemplateDeleteTitle"', $html);
+        $this->assertStringContainsString('id="llmTemplateDeleteConfirm"', $html);
+        $this->assertStringContainsString('Удалить шаблон?', $html);
+    }
+
+    public function testEveryTemplateWearsAnEditButtonThatOpensTheSameModal(): void
+    {
+        $code = LlmPromptTemplateService::promptTemplateCode('Сократи текст');
+        $html = $this->html([
+            $code => ['title' => 'Сокращение', 'text' => 'Сократи текст'],
+        ]);
+
+        $this->assertStringContainsString('data-bs-target="#llmTemplateModal"', $html);
+        $this->assertStringContainsString('data-template-code="' . $code . '"', $html);
+        $this->assertStringContainsString('data-template-title="Сокращение"', $html);
+        $this->assertStringContainsString('data-template-text="Сократи текст"', $html);
+        $this->assertStringContainsString('Редактировать шаблон', $html);
+    }
+
+    public function testTheModalScriptKnowsAllFourAddresses(): void
     {
         $this->html();
 
@@ -54,5 +88,7 @@ final class LlmPromptsViewTest extends Unit
 
         $this->assertStringContainsString('llm-template-save', $scripts);
         $this->assertStringContainsString('llm-template-title', $scripts);
+        $this->assertStringContainsString('llm-template-update', $scripts);
+        $this->assertStringContainsString('llm-template-delete', $scripts);
     }
 }
