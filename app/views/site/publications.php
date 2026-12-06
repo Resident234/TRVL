@@ -1725,52 +1725,59 @@ CSS
                                             main block takes all the parts at once. The last shape has
                                             two ways — the model sees the split and answers part by part,
                                             or it is asked about each part in turn and never learns that
-                                            the publication is cut. The server learns none of it: the
-                                            page picks the shape and the payloads differ. */ ?>
+                                            the publication is cut. The two switches sit at the ends of
+                                            one row — the per-part block on the left, the all-parts block
+                                            on the right — and the ways of the latter hang under it. The
+                                            server learns none of it: the page picks the shape and the
+                                            payloads differ. */ ?>
                                     <div class="publication-llm-modes mb-2 d-none" id="publicationLlmModes">
-                                        <div class="form-check form-switch mb-1"
-                                             data-bs-toggle="popover" data-bs-trigger="hover"
-                                             data-bs-placement="top-start" data-bs-custom-class="popover-info"
-                                             data-bs-content="Даёт каждой части свой блок ИИ: орфография, стилизация и диалог каждой части работают только с её текстом, а основной блок гаснет. Части, которые появятся после включения, получат свой блок при пересборке.">
-                                            <input class="form-check-input" type="checkbox" role="switch"
-                                                   id="publicationLlmPerPart">
-                                            <label class="form-check-label" for="publicationLlmPerPart">
-                                                <i class="bi bi-columns-gap me-1"></i>Свой блок ИИ у каждой части
-                                            </label>
-                                        </div>
-                                        <div class="ms-4 d-none" id="publicationLlmAllPartsBox">
+                                        <div class="d-flex flex-wrap align-items-start gap-2">
                                             <div class="form-check form-switch mb-1"
                                                  data-bs-toggle="popover" data-bs-trigger="hover"
                                                  data-bs-placement="top-start" data-bs-custom-class="popover-info"
-                                                 data-bs-content="Один основной блок работает со всеми частями сразу, а не с той, где стоит курсор. Способы ниже решают, увидит ли модель разбиение.">
+                                                 data-bs-content="Даёт каждой части свой блок ИИ: орфография, стилизация и диалог каждой части работают только с её текстом, а основной блок гаснет. Части, которые появятся после включения, получат свой блок при пересборке.">
                                                 <input class="form-check-input" type="checkbox" role="switch"
-                                                       id="publicationLlmAllParts">
-                                                <label class="form-check-label" for="publicationLlmAllParts">
-                                                    <i class="bi bi-collection me-1"></i>Работать со всеми частями сразу
+                                                       id="publicationLlmPerPart">
+                                                <label class="form-check-label" for="publicationLlmPerPart">
+                                                    <i class="bi bi-columns-gap me-1"></i>Свой блок ИИ у каждой части
                                                 </label>
                                             </div>
-                                            <div class="ms-4 d-none" id="publicationLlmAllPartsModes">
-                                                <div class="form-check mb-1"
-                                                     data-bs-toggle="popover" data-bs-trigger="hover"
-                                                     data-bs-placement="top-start" data-bs-custom-class="popover-info"
-                                                     data-bs-content="Модель получает все части с их номерами и возвращает ответ по каждой части. Разбиение сохраняется: редактор разложит ответ по тем же частям.">
-                                                    <input class="form-check-input" type="radio"
-                                                           name="publicationLlmPartsStrategy"
-                                                           id="publicationLlmPartsSingle" value="single">
-                                                    <label class="form-check-label" for="publicationLlmPartsSingle">
-                                                        Одним запросом — модель видит разбиение
-                                                    </label>
-                                                </div>
-                                                <div class="form-check mb-1"
-                                                     data-bs-toggle="popover" data-bs-trigger="hover"
-                                                     data-bs-placement="top-start" data-bs-custom-class="popover-info"
-                                                     data-bs-content="Каждая часть уходит в модель отдельным запросом, и модель не знает о разбиении. Части обрабатываются подряд, а ответ каждой ложится в диалог своей части.">
-                                                    <input class="form-check-input" type="radio"
-                                                           name="publicationLlmPartsStrategy"
-                                                           id="publicationLlmPartsEach" value="each">
-                                                    <label class="form-check-label" for="publicationLlmPartsEach">
-                                                        Каждую часть отдельно
-                                                    </label>
+                                            <div class="ms-auto d-none" id="publicationLlmAllPartsBox">
+                                                <div class="d-flex flex-column align-items-end">
+                                                    <div class="form-check form-switch mb-1"
+                                                         data-bs-toggle="popover" data-bs-trigger="hover"
+                                                         data-bs-placement="top-start" data-bs-custom-class="popover-info"
+                                                         data-bs-content="Один основной блок работает со всеми частями сразу, а не с той, где стоит курсор. Способы ниже решают, увидит ли модель разбиение.">
+                                                        <input class="form-check-input" type="checkbox" role="switch"
+                                                               id="publicationLlmAllParts">
+                                                        <label class="form-check-label" for="publicationLlmAllParts">
+                                                            <i class="bi bi-collection me-1"></i>Работать со всеми частями сразу
+                                                        </label>
+                                                    </div>
+                                                    <div class="d-none" id="publicationLlmAllPartsModes">
+                                                        <div class="form-check mb-1"
+                                                             data-bs-toggle="popover" data-bs-trigger="hover"
+                                                             data-bs-placement="top-start" data-bs-custom-class="popover-info"
+                                                             data-bs-content="Модель получает все части с их номерами и возвращает ответ по каждой части. Разбиение сохраняется: редактор разложит ответ по тем же частям.">
+                                                            <input class="form-check-input" type="radio"
+                                                                   name="publicationLlmPartsStrategy"
+                                                                   id="publicationLlmPartsSingle" value="single">
+                                                            <label class="form-check-label" for="publicationLlmPartsSingle">
+                                                                Одним запросом — модель видит разбиение
+                                                            </label>
+                                                        </div>
+                                                        <div class="form-check mb-1"
+                                                             data-bs-toggle="popover" data-bs-trigger="hover"
+                                                             data-bs-placement="top-start" data-bs-custom-class="popover-info"
+                                                             data-bs-content="Каждая часть уходит в модель отдельным запросом, и модель не знает о разбиении. Части обрабатываются подряд, а ответ каждой ложится в диалог своей части.">
+                                                            <input class="form-check-input" type="radio"
+                                                                   name="publicationLlmPartsStrategy"
+                                                                   id="publicationLlmPartsEach" value="each">
+                                                            <label class="form-check-label" for="publicationLlmPartsEach">
+                                                                Каждую часть отдельно
+                                                            </label>
+                                                        </div>
+                                                    </div>
                                                 </div>
                                             </div>
                                         </div>
