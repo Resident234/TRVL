@@ -37,11 +37,14 @@ final class LlmTextService
 
         Формат ответа — строго один JSON-объект, без пояснений вокруг него и без
         markdown-ограждения:
-        {"text":"…","entities":[{"type":"bold","offset":0,"length":5}]}
+        {"text":"…","entities":[{"type":"bold","quote":"фрагмент"}]}
         text — итоговый текст части целиком; в этом поле только сам текст, без комментария к нему.
-        entities — выделение этого текста; offset и length считаются в единицах
-        UTF-16, как их считает браузер. Допустимые типы: bold, italic, underline,
-        strikethrough, code, text_link (у него обязательно поле "url" с http(s)-адресом).
+        entities — выделение этого текста. Смещения не считай: в поле "quote" сущности
+        дословно скопируй тот кусок поля "text", который выделен, — сервер сам найдёт
+        его место. Цитата должна встречаться в тексте буква в букву. Если один и тот же
+        кусок выделен несколько раз, перечисли сущности в порядке их появления в тексте.
+        Допустимые типы: bold, italic, underline, strikethrough, code, text_link
+        (у него обязательно поле "url" с http(s)-адресом).
         Если выделения нет, entities — пустой массив.
         TEXT;
 
@@ -54,14 +57,17 @@ final class LlmTextService
 
         Формат ответа — строго один JSON-объект, без пояснений вокруг него и без
         markdown-ограждения:
-        {"parts":[{"text":"…","entities":[{"type":"bold","offset":0,"length":5}]}]}
+        {"parts":[{"text":"…","entities":[{"type":"bold","quote":"фрагмент"}]}]}
         parts — массив ровно из %d элементов: столько же частей, сколько в блоке
         <parts>, в том же порядке и с теми же номерами. Каждый элемент — итоговый
         текст своей части целиком. Не объединяй, не дроби и не переставляй части;
         число частей неизменно.
-        entities — выделение текста этой части; offset и length считаются в единицах
-        UTF-16, как их считает браузер. Допустимые типы: bold, italic, underline,
-        strikethrough, code, text_link (у него обязательно поле "url" с http(s)-адресом).
+        entities — выделение текста этой части. Смещения не считай: в поле "quote"
+        сущности дословно скопируй тот кусок поля "text", который выделен, — сервер
+        сам найдёт его место. Цитата должна встречаться в тексте буква в букву. Если
+        один и тот же кусок выделен несколько раз, перечисли сущности в порядке их
+        появления в тексте. Допустимые типы: bold, italic, underline, strikethrough,
+        code, text_link (у него обязательно поле "url" с http(s)-адресом).
         Если выделения нет, entities — пустой массив.
         TEXT;
 
@@ -800,7 +806,7 @@ final class LlmTextService
                 $raw = $item['entities'];
             }
 
-            $answer = new LlmAnswer($item['text'], MessageEntities::fromArray($raw), $reply);
+            $answer = new LlmAnswer($item['text'], $this->entitiesOf($raw, $item['text']), $reply);
             try {
                 $answer->entities->assertFitsText($answer->text);
             } catch (InvalidArgumentException $e) {
@@ -851,17 +857,59 @@ final class LlmTextService
     }
 
     /**
-     * The part as the model sees it: its text, then its marks in the same units
-     * the answer has to bring them back in.
+     * The part as the model sees it: its text, then its marks quoted from that
+     * text. The quotes are the shape the answer has to bring the marks back in:
+     * a model that copies them cannot shift a mark by miscounting an offset.
      */
     private function sourceBlock(string $text, string $formattingJson): string
     {
         $entities = MessageEntities::fromStored($formattingJson);
         $marks = $entities->isEmpty()
             ? 'Меток у этого текста нет.'
-            : 'Метки этого текста, единицы UTF-16: ' . $entities->toJson();
+            : 'Метки этого текста, цитаты из него: ' . $this->quotesJson($entities, $text);
 
         return "<current_text>\n" . $text . "\n\n" . $marks . "\n</current_text>\n\n";
+    }
+
+    /**
+     * The stored marks as the answer carries them: the type, the exact piece of
+     * the text the mark stands over, and the address of a link. The offsets stay
+     * behind — the text the quote is taken from already holds them.
+     */
+    private function quotesJson(MessageEntities $entities, string $text): string
+    {
+        $marks = [];
+        foreach ($entities->toArray() as $entity) {
+            $quote = $this->utf16Slice(
+                $text,
+                (int) $entity['offset'],
+                (int) $entity['length'],
+            );
+            if ($quote === '') {
+                continue;
+            }
+            $mark = ['type' => (string) $entity['type'], 'quote' => $quote];
+            if (isset($entity['url'])) {
+                $mark['url'] = (string) $entity['url'];
+            }
+            $marks[] = $mark;
+        }
+
+        return (string)json_encode($marks, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    }
+
+    /**
+     * The piece of the text an entity covers, counted in the UTF-16 units the
+     * entity offsets are in.
+     */
+    private function utf16Slice(string $text, int $offset, int $length): string
+    {
+        $encoded = (string)mb_convert_encoding($text, 'UTF-16LE', 'UTF-8');
+        $bytes = strlen($encoded);
+        $start = max(0, min($offset * 2, $bytes));
+        $size = max(0, min($length * 2, $bytes - $start));
+
+        return (string)mb_convert_encoding(substr($encoded, $start, $size), 'UTF-8', 'UTF-16LE');
     }
 
     /**
@@ -895,8 +943,9 @@ final class LlmTextService
     }
 
     /**
-     * The contract read back. `fromArray` drops the types the channel cannot
-     * render, `assertFitsText` refuses marks that do not describe this text.
+     * The contract read back. `entitiesOf` finds every quoted piece in the
+     * answer and measures it, `assertFitsText` refuses marks that do not
+     * describe this text.
      */
     private function answerOf(LlmReply $reply): LlmAnswer
     {
@@ -910,7 +959,7 @@ final class LlmTextService
             $raw = $payload['entities'];
         }
 
-        $answer = new LlmAnswer($payload['text'], MessageEntities::fromArray($raw), $reply);
+        $answer = new LlmAnswer($payload['text'], $this->entitiesOf($raw, $payload['text']), $reply);
         try {
             $answer->entities->assertFitsText($answer->text);
         } catch (InvalidArgumentException $e) {
@@ -918,6 +967,107 @@ final class LlmTextService
         }
 
         return $answer;
+    }
+
+    /**
+     * The marks of an answer as spans of its own text. A quote is copied out of
+     * the text by the model and found here, so the length and the offset are the
+     * text's own count and not the model's guess. A mark that still carries
+     * offsets (an older prompt, or a model that ignored the contract) is taken
+     * as it stands and checked against the text as before.
+     *
+     * @param array<mixed> $raw
+     */
+    private function entitiesOf(array $raw, string $text): MessageEntities
+    {
+        $resolved = [];
+        $cursor = 0;
+
+        foreach ($raw as $entity) {
+            if (!is_array($entity)) {
+                continue;
+            }
+            $type = isset($entity['type']) ? (string) $entity['type'] : '';
+            if (!in_array($type, MessageEntities::TYPES, true)) {
+                continue;
+            }
+
+            $quote = null;
+            foreach (['quote', 'text'] as $key) {
+                if (isset($entity[$key]) && is_string($entity[$key]) && $entity[$key] !== '') {
+                    $quote = $entity[$key];
+                    break;
+                }
+            }
+
+            if ($quote === null) {
+                $mark = [
+                    'type' => $type,
+                    'offset' => isset($entity['offset']) ? (int) $entity['offset'] : 0,
+                    'length' => isset($entity['length']) ? (int) $entity['length'] : 0,
+                ];
+                if ($type === 'text_link') {
+                    $mark['url'] = isset($entity['url']) ? (string) $entity['url'] : '';
+                }
+                $resolved[] = $mark;
+                continue;
+            }
+
+            $found = $this->findQuote($text, $quote, $cursor);
+            if ($found === null) {
+                throw new LlmRequestException(
+                    'Метки ответа не сходятся с его текстом: цитаты «' . $quote . '» в нём нет.',
+                );
+            }
+            [$offset, $units, $cursor] = $found;
+
+            $mark = ['type' => $type, 'offset' => $offset, 'length' => $units];
+            if ($type === 'text_link') {
+                $mark['url'] = isset($entity['url']) ? (string) $entity['url'] : '';
+            }
+            $resolved[] = $mark;
+        }
+
+        // The contract asks for the order of the text; a list that came in
+        // another order, or a quote found by the wrap-around search, is put
+        // back in it before the channel sees the marks.
+        usort($resolved, static fn (array $left, array $right): int => $left['offset'] <=> $right['offset']);
+
+        return MessageEntities::fromArray($resolved);
+    }
+
+    /**
+     * A quoted fragment of the answer: where it starts and how long it is in the
+     * UTF-16 units of the channel. The quote is looked for from the end of the
+     * previous mark first, which is what tells one and the same word apart when
+     * the text repeats it; a quote that is not ahead is looked for from the
+     * beginning. Trimming is the one liberty taken with the model's copy: a mark
+     * over words does not own the spaces around them.
+     *
+     * @return array{0: int, 1: int, 2: int}|null [UTF-16 offset, UTF-16 length, character cursor]
+     */
+    private function findQuote(string $text, string $quote, int $cursor): ?array
+    {
+        foreach ([$quote, trim($quote)] as $needle) {
+            if ($needle === '') {
+                continue;
+            }
+            $position = mb_strpos($text, $needle, $cursor);
+            if ($position === false) {
+                $position = mb_strpos($text, $needle);
+            }
+            if ($position === false) {
+                continue;
+            }
+
+            return [
+                MessageEntities::utf16Length(mb_substr($text, 0, $position)),
+                MessageEntities::utf16Length($needle),
+                $position + mb_strlen($needle),
+            ];
+        }
+
+        return null;
     }
 
     /**

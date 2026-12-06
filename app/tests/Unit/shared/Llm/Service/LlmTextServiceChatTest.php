@@ -160,7 +160,7 @@ final class LlmTextServiceChatTest extends Unit
 
         $this->assertStringContainsString('Братишка, мы в Америке.', $user);
         $this->assertStringContainsString('"italic"', $user);
-        $this->assertStringContainsString('UTF-16', $user);
+        $this->assertStringContainsString('"quote":"Братишка"', $user);
     }
 
     public function testBothSpeakersAreNamedInTheBlock(): void

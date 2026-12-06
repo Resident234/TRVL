@@ -72,7 +72,11 @@ final class LlmTextServiceTest extends Unit
         $this->assertSame('user', $user['role']);
         $this->assertStringContainsString('Привет мир.', $user['content']);
         $this->assertStringContainsString('"italic"', $user['content']);
-        $this->assertStringContainsString('UTF-16', $user['content'], 'Единицы смещений названы в блоке.');
+        $this->assertStringContainsString(
+            '"quote":"Привет"',
+            $user['content'],
+            'Метки уходят модели цитатами, а не смещениями, которые она не умеет считать.',
+        );
     }
 
     public function testAPartWithoutMarksSaysSo(): void
@@ -116,6 +120,85 @@ final class LlmTextServiceTest extends Unit
         $this->assertSame(
             '[{"type":"bold","offset":0,"length":6}]',
             $answer->formattingJson(),
+        );
+    }
+
+    public function testAQuoteIsTurnedIntoItsOwnOffsetAndLength(): void
+    {
+        $answer = '{"text":"Привет, мир.","entities":[{"type":"bold","quote":"мир"}]}';
+        [$service] = $this->service([$answer]);
+
+        $this->assertSame(
+            '[{"type":"bold","offset":8,"length":3}]',
+            $service->spelling('Привет мир.', '[]')->formattingJson(),
+            'Смещение и длина цитаты считаются по ответу, а не берутся у модели.',
+        );
+    }
+
+    public function testARepeatedQuoteIsAnchoredToTheNextOccurrence(): void
+    {
+        $answer = '{"text":"Пекин и снова Пекин","entities":['
+            . '{"type":"bold","quote":"Пекин"},{"type":"italic","quote":"Пекин"}]}';
+        [$service] = $this->service([$answer]);
+
+        $this->assertSame(
+            '[{"type":"bold","offset":0,"length":5},{"type":"italic","offset":14,"length":5}]',
+            $service->spelling('Пекин и снова Пекин', '[]')->formattingJson(),
+            'Повтор слова различается по порядку сущностей в ответе.',
+        );
+    }
+
+    public function testAQuoteAfterAnEmojiCountsUtf16Units(): void
+    {
+        $answer = '{"text":"🇨🇳 Китай","entities":[{"type":"bold","quote":"Китай"}]}';
+        [$service] = $this->service([$answer]);
+
+        $this->assertSame(
+            '[{"type":"bold","offset":5,"length":5}]',
+            $service->spelling('🇨🇳 Китай', '[]')->formattingJson(),
+            'Флаг — два суррогатных знака, и смещение за ним считается в UTF-16.',
+        );
+    }
+
+    public function testAQuoteThatIsNotInTheAnsweredTextIsRefused(): void
+    {
+        $bad = '{"text":"Привет, мир.","entities":[{"type":"bold","quote":"Гонконг"}]}';
+        // 1 primary + 3 fallback models — all return the same bad answer.
+        [$service] = $this->service(array_fill(0, 4, $bad));
+
+        try {
+            $service->spelling('Привет мир.', '[]');
+            $this->fail('Отказ на цитату, которой нет в тексте, не прозвучал.');
+        } catch (LlmRequestException $e) {
+            $this->assertStringContainsString('не сходятся', $e->getMessage());
+        }
+    }
+
+    public function testAQuoteBecomesALinkWithItsAddress(): void
+    {
+        $answer = '{"text":"Сайт и всё.","entities":[{"type":"text_link","quote":"Сайт","url":"https://example.com"}]}';
+        [$service] = $this->service([$answer]);
+
+        $this->assertSame(
+            '[{"type":"text_link","offset":0,"length":4,"url":"https://example.com"}]',
+            $service->spelling('Сайт и всё.', '[]')->formattingJson(),
+            'Адрес ссылки переезжает в посчитанную метку.',
+        );
+    }
+
+    public function testTheSourceBlockShowsTheAddressOfALink(): void
+    {
+        [$service, $stub] = $this->service([self::ANSWER]);
+
+        $service->spelling(
+            'Сайт и всё.',
+            '[{"type":"text_link","offset":0,"length":4,"url":"https://example.com"}]',
+        );
+
+        $this->assertStringContainsString(
+            '"url":"https://example.com"',
+            $stub->seen[0][1]['content'],
+            'Модель должна видеть адрес, который обязана сохранить.',
         );
     }
 
