@@ -1072,10 +1072,11 @@ $this->registerCss(
     opacity: .55;
 }
 
-/* A block cloned into a part stands inside that part's card, so it draws a
-   quieter frame than the main one. */
+/* A block cloned into a part stands inside that part's card and wears the same
+   frame as the main block; only the tint of its ground and the room over the
+   card set it apart. */
 .publication-llm-part-panel {
-    border-color: #9fd8a8;
+    border-color: #64c1fe;
     background: #f7fff8;
     margin-top: .75rem;
 }
