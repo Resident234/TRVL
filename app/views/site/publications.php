@@ -1682,9 +1682,8 @@ CSS
                                          under, the empty part it grows, and the two parts it joins back into
                                          one. The cut answers for the part above because the row already speaks
                                          of that one: «Объединить» says «Слить эту часть со следующей». The
-                                         scissors take the left edge of the row the way the handle under the
-                                         list took the left edge of its own row, and the row lets its handles
-                                         wrap: three of them do not stand in one line of a phone. -->
+                                         scissors take the left edge of the row, alone, and the row lets its
+                                         handles wrap: three of them do not stand in one line of a phone. -->
                                     <div class="d-flex flex-wrap justify-content-end gap-2 d-none publication-merge-row">
                                         <button type="button"
                                                 class="btn btn-outline-success btn-sm me-auto publication-seam-split-btn"
@@ -1702,6 +1701,19 @@ CSS
                                             <i class="bi bi-arrows-collapse-vertical me-1"></i>Объединить
                                         </button>
                                     </div>
+                                </div>
+
+                                <?php /* The handle of the last part. The seams carry the scissors for
+                                        the part above each of them; the last part has no seam, so its
+                                        cut stands here, right under the list of parts and before the
+                                        panel of the model. The row is outside the box the parts are
+                                        rebuilt in, so a split, a merge or a move cannot take it away
+                                        with the rest of the inner HTML. */ ?>
+                                <div class="d-flex flex-wrap gap-2 mt-2 mb-2">
+                                    <button type="button" class="btn btn-outline-success btn-sm" id="publicationSplitPart"
+                                            title="Разделить последнюю часть по курсору, а без курсора — примерно посередине">
+                                        <i class="bi bi-scissors me-1"></i>Разделить
+                                    </button>
                                 </div>
 
                                 <div class="publication-llm-box publication-llm-main-box mb-3" id="publicationLlmMainBox">
@@ -1852,17 +1864,12 @@ CSS
                                 <div class="publication-parts-controls">
                                     <!-- Outside the parts box, so the template a new part is cloned from stays clean. -->
                                     <div class="d-flex flex-wrap justify-content-end gap-2 mb-2" id="publicationSplitModes">
-                                        <?php /* The row answers two questions, and since 2026-10-23 it says so by
-                                               standing: the cut of one part — at the caret, or the middle of it —
-                                               keeps the left edge, while the three ways of cutting the whole text
-                                               stay gathered at the right. The edge is bought with an auto margin on
-                                               the button, not with a class of the row: the class string of the row
-                                               is an anchor of the notices harness, and the gathering it declares is
-                                               still wanted. */ ?>
-                                        <button type="button" class="btn btn-outline-success btn-sm me-auto" id="publicationSplitPart"
-                                                title="Разделить часть по курсору, а без курсора — примерно посередине">
-                                            <i class="bi bi-scissors me-1"></i>Разделить
-                                        </button>
+                                        <?php /* The row keeps the three ways of cutting the whole text,
+                                               gathered at the right. The cut of one part stands by the
+                                               part it cuts: the seams carry it for the parts above them,
+                                               and the last part wears its own handle under the list. The
+                                               class string of the row is an anchor of the notices harness,
+                                               so it keeps the gathering it declares. */ ?>
                                         <button type="button" class="btn btn-outline-success btn-sm" data-split-whole="paragraphs"
                                                 title="Разбить весь текст по абзацам: пустая строка начинает новую часть">
                                             <i class="bi bi-paragraph me-1"></i>По абзацам
@@ -8173,7 +8180,7 @@ jQuery(document).ready(function () {
                 return index;
             }
 
-            // Nothing focused to go by: the longest part is the one worth halving.
+            // Nothing focused to go by: the longest part is the one worth asking about.
             var longest = -1;
             values.forEach(function (value, position) {
                 if (value.trim() === '') {
@@ -8188,24 +8195,18 @@ jQuery(document).ready(function () {
             return longest;
         }
 
-        // The part the handle under the list of parts asks for: the one the caret was
-        // written in, and without a caret the longest of them — the only part worth
-        // halving on its own.
-        function splitPartAtCaret() {
+        // The handle under the list of parts cuts the part it stands under: the last
+        // one. A seam carries the same scissors for the part above it.
+        function splitLastPart() {
             var bare = bareParts();
-            var index = splitTarget(bare.fields, bare.values);
 
-            if (index === -1) {
-                return;
-            }
-
-            splitPartAt(index);
+            splitPartAt(bare.values.length - 1);
         }
 
         // Cut one part in two. The row of a seam hands this the part it stands under,
-        // the handle below the list hands it the part of the caret; both get the cut
-        // at the caret of that part's own field, so a caret left in another part
-        // cannot cut it.
+        // the handle under the list hands it the last part; both get the cut at the
+        // caret of that part's own field, so a caret left in another part cannot cut
+        // it.
         function splitPartAt(index) {
             var bare = bareParts();
 
@@ -9939,7 +9940,7 @@ jQuery(document).ready(function () {
             });
         }
         if (splitButton) {
-            splitButton.addEventListener('click', splitPartAtCaret);
+            splitButton.addEventListener('click', splitLastPart);
         }
         if (splitModesBox) {
             splitModesBox.addEventListener('click', function (event) {
@@ -11106,9 +11107,10 @@ jQuery(document).ready(function () {
         }
 
         // The part an answer of the panel belongs to: the field the caret was written
-        // in last, and without a caret the longest of them — the same two words the
-        // handle under the list of parts splits by, so the sentence the reader was
-        // editing is the sentence the model is asked about. The text and its marks
+        // in last, and without a caret the longest of them, so the sentence the reader
+        // was editing is the sentence the model is asked about. The cut of the last
+        // part follows its own rule — it always names the part it stands under — and
+        // this chooser stays untouched by that move. The text and its marks
         // come out bare, without the number of the part in front of them, because
         // that is the text the server is told to rewrite and the coordinates the
         // marks of its answer are counted in.
