@@ -1085,6 +1085,31 @@ $this->registerCss(
     display: none !important;
 }
 
+/* The preview of the template block keeps the saved shape in sight: the title
+   on one line, the text under it cut to two, while the fields below are being
+   changed. */
+.publication-llm-template-preview {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    white-space: pre-wrap;
+}
+
+/* The searchable list of templates is a select2 field of the ui-kit, and the
+   small form of the dialog asks for the small box the Bootstrap field has:
+   the widget draws its own 36px one unless it is told otherwise. */
+.publication-llm-template-picker .select2-container--default .select2-selection--single {
+    height: 31px;
+}
+.publication-llm-template-picker .select2-container--default .select2-selection--single .select2-selection__rendered {
+    line-height: 29px;
+    font-size: .875rem;
+}
+.publication-llm-template-picker .select2-container--default .select2-selection--single .select2-selection__arrow {
+    height: 29px;
+}
+
 CSS
 );
 ?>
@@ -1836,6 +1861,13 @@ CSS
                                                 <div class="threads" id="publicationLlmThreads"></div>
                                             </div>
                                         </div>
+                                        <?php /* The list of the templates the reader kept, with a search over
+                                               their titles and their texts. The searchable field is the one
+                                               of the ui-kit; the buttons under it put a chosen template into
+                                               the field, open it in the block below or send it at once. */ ?>
+                                        <?= $this->render('_publication_llm_template_picker', [
+                                            'llmTemplateRows' => $llmTemplateRows,
+                                        ]) ?>
                                         <div class="publication-llm-input-wrap mt-3">
                                             <textarea class="form-control border" rows="1"
                                                       id="publicationLlmCommand"
@@ -1847,21 +1879,40 @@ CSS
                                                 <i class="bi bi-send"></i>
                                             </button>
                                         </div>
-                                        <?php /* The line under the field carries the handle that keeps the
-                                               command among the templates of the prompts before it is sent,
-                                               and under it the hint about the answer: the save belongs to
-                                               the text and not to the send, so the handle answers to the
-                                               field — it lights up with the first letter and goes out over
-                                               a text already saved. The words are the ones a sent command
-                                               wears under it in the dialog. */ ?>
-                                        <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
-                                            <button type="button"
-                                                    class="btn btn-link btn-sm p-0 text-decoration-none ms-auto"
-                                                    id="publicationLlmSaveTemplate"
-                                                    title="Добавить текст из поля в шаблоны промтов">
-                                                Сохранить как шаблон
-                                            </button>
-                                            <div class="form-text my-0">
+                                        <?php /* One button asks the model and, when the reader says so, keeps the
+                                               same words among the templates. The three shapes are checkboxes
+                                               beside the field rather than three buttons: «Отправить» alone is
+                                               the old send, «Сохранить как шаблон» alone keeps the command
+                                               without asking anyone, both together do the two things at once.
+                                               «Через блок шаблона» does not write the row: it opens the text in
+                                               the block under the card, where the title and the text are read
+                                               and changed before the save. The hint under the boxes says what
+                                               the present choice will do, so one button is never a guess. */ ?>
+                                        <div class="publication-llm-ask-tools mt-2" id="publicationLlmActions">
+                                            <div class="d-flex flex-wrap align-items-center gap-3">
+                                                <div class="form-check form-check-inline mb-0"
+                                                     title="Отправить команду модели">
+                                                    <input class="form-check-input" type="checkbox"
+                                                           id="publicationLlmDoSend" checked>
+                                                    <label class="form-check-label small"
+                                                           for="publicationLlmDoSend">Отправить</label>
+                                                </div>
+                                                <div class="form-check form-check-inline mb-0"
+                                                     title="Сохранить текст из поля как шаблон промта">
+                                                    <input class="form-check-input" type="checkbox"
+                                                           id="publicationLlmDoSave">
+                                                    <label class="form-check-label small"
+                                                           for="publicationLlmDoSave">Сохранить как шаблон</label>
+                                                </div>
+                                                <div class="form-check form-check-inline mb-0"
+                                                     title="Сохранить не сразу: открыть текст в блоке шаблона и поправить заголовок и текст перед сохранением">
+                                                    <input class="form-check-input" type="checkbox"
+                                                           id="publicationLlmDoSaveBlock" disabled>
+                                                    <label class="form-check-label small"
+                                                           for="publicationLlmDoSaveBlock">Через блок шаблона</label>
+                                                </div>
+                                            </div>
+                                            <div class="form-text mt-1" id="publicationLlmActionHint">
                                                 Ответ появится в диалоге. Чтобы подставить его в «Текст публикации», нажмите «Принять» под ответом.
                                             </div>
                                         </div>
@@ -1870,6 +1921,13 @@ CSS
                                                 title="<?= Html::encode($llmSendTitle) ?>">Отправить</button>
                                     </div>
                                 </div>
+
+                                <?php /* The block that manages one template. It stands under the
+                                       card of the dialog and borrows the switch and the bin of the
+                                       settings page: a saved row is renamed, rewritten, turned
+                                       off or removed here, a draft gets its title before the
+                                       first save gives it a code. */ ?>
+                                <?= $this->render('_publication_llm_template_box') ?>
                                 </div>
 
                                 <?php /* The last of the three places: under the bottom block, so a list of
@@ -2750,6 +2808,38 @@ CSS
     </div>
 </div>
 
+<!-- The bin of the template block asks before it takes a row away: a template
+     is the reader's text, and a misclick must not be the end of it. -->
+<div class="modal fade" id="publicationLlmTemplateDeleteModal" tabindex="-1"
+     aria-labelledby="publicationLlmTemplateDeleteLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title text-danger d-flex align-items-center"
+                    id="publicationLlmTemplateDeleteLabel">
+                    <i class="bi bi-trash me-2"></i>Удалить шаблон?
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"
+                        aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <p class="mb-2">
+                    Шаблон <strong id="publicationLlmTemplateDeleteTitle"></strong> будет удалён
+                    без возможности восстановления.
+                </p>
+                <div class="alert alert-danger d-none mb-0"
+                     id="publicationLlmTemplateDeleteError" role="alert"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                <button type="button" class="btn btn-danger" id="publicationLlmTemplateDeleteConfirm">
+                    <i class="bi bi-trash me-1"></i>Удалить
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Emoji panel: the rich popover of the ui-kit, moved to the body, where nothing
      can shadow the viewport it is placed against. Only its placement is ours; the
      card, its header and its arrow are the styles of `.popover`/`.popover-rich`. -->
@@ -2805,9 +2895,17 @@ $llmChatUrl = \yii\helpers\Url::to(['site/llm-chat']);
 $llmHistoryUrl = \yii\helpers\Url::to(['site/llm-chat-history']);
 $llmChatAcceptUrl = \yii\helpers\Url::to(['site/llm-chat-accept']);
 $llmTemplateSaveUrl = \yii\helpers\Url::to(['site/llm-template-save']);
+$llmTemplateUpdateUrl = \yii\helpers\Url::to(['site/llm-template-update']);
+$llmTemplateDeleteUrl = \yii\helpers\Url::to(['site/llm-template-delete']);
+$llmTemplateToggleUrl = \yii\helpers\Url::to(['site/llm-template-toggle']);
+$llmTemplateTitleUrl = \yii\helpers\Url::to(['site/llm-template-title']);
 // The lines of the dialog the reader already kept as templates: the button of a
 // line that is already there starts disabled instead of writing the row twice.
-$llmTemplatesJson = json_encode(array_values($llmPromptTemplates), JSON_UNESCAPED_UNICODE);
+$llmTemplateTextsJson = json_encode(array_values($llmPromptTemplates), JSON_UNESCAPED_UNICODE);
+// The rows themselves — code, title, text and whether the template is on — for
+// the searchable list of the dialog and the block that edits one of them. A
+// switched-off template is listed too: the block is where it is turned back on.
+$llmTemplateRowsJson = json_encode((object)$llmTemplateRows, JSON_UNESCAPED_UNICODE);
 $llmDebugFlag = YII_DEBUG ? 'true' : 'false';
 $blockTotals = json_encode($totals);
 // The six shapes of a numbered heading reach the page the same way the totals of the block
@@ -2863,7 +2961,12 @@ var __LLM_CHAT_URL = '{$llmChatUrl}';
 var __LLM_HISTORY_URL = '{$llmHistoryUrl}';
 var __LLM_CHAT_ACCEPT_URL = '{$llmChatAcceptUrl}';
 var __LLM_TEMPLATE_SAVE_URL = '{$llmTemplateSaveUrl}';
-var __LLM_TEMPLATE_TEXTS = {$llmTemplatesJson};
+var __LLM_TEMPLATE_UPDATE_URL = '{$llmTemplateUpdateUrl}';
+var __LLM_TEMPLATE_DELETE_URL = '{$llmTemplateDeleteUrl}';
+var __LLM_TEMPLATE_TOGGLE_URL = '{$llmTemplateToggleUrl}';
+var __LLM_TEMPLATE_TITLE_URL = '{$llmTemplateTitleUrl}';
+var __LLM_TEMPLATE_TEXTS = {$llmTemplateTextsJson};
+var __LLM_TEMPLATES = {$llmTemplateRowsJson};
 var __LLM_DEBUG = {$llmDebugFlag};
 var __BLOCK_TOTALS = {$blockTotals};
 var __NUMBER_PRESETS = {$headingNumberPresetsJson};
@@ -10971,7 +11074,34 @@ jQuery(document).ready(function () {
         var llmCommandField = document.getElementById('publicationLlmCommand');
         var llmSendKeyBtn = document.getElementById('publicationLlmSendKey');
         var llmSendBtn = document.getElementById('publicationLlmSend');
-        var llmSaveTemplateBtn = document.getElementById('publicationLlmSaveTemplate');
+        // The searchable list of the templates, the block that edits one of
+        // them, and the checkboxes the one button of the field answers to.
+        var llmTemplateSelect = document.getElementById('publicationLlmTemplateSelect');
+        var llmTemplateToFieldBtn = document.getElementById('publicationLlmTemplateToField');
+        var llmTemplateToBlockBtn = document.getElementById('publicationLlmTemplateToBlock');
+        var llmTemplateSendNowBtn = document.getElementById('publicationLlmTemplateSendNow');
+        var llmDoSendInput = document.getElementById('publicationLlmDoSend');
+        var llmDoSaveInput = document.getElementById('publicationLlmDoSave');
+        var llmDoSaveBlockInput = document.getElementById('publicationLlmDoSaveBlock');
+        var llmActionHint = document.getElementById('publicationLlmActionHint');
+        var llmTemplateBox = document.getElementById('publicationLlmTemplateBox');
+        var llmTemplateBadge = document.getElementById('publicationLlmTemplateBadge');
+        var llmTemplateCloseBtn = document.getElementById('publicationLlmTemplateClose');
+        var llmTemplatePreviewTitle = document.getElementById('publicationLlmTemplatePreviewTitle');
+        var llmTemplatePreviewText = document.getElementById('publicationLlmTemplatePreviewText');
+        var llmTemplateTitleField = document.getElementById('publicationLlmTemplateTitle');
+        var llmTemplateTextField = document.getElementById('publicationLlmTemplateText');
+        var llmTemplateActiveField = document.getElementById('publicationLlmTemplateActive');
+        var llmTemplateActiveBox = document.getElementById('publicationLlmTemplateActiveBox');
+        var llmTemplateSaveBtn = document.getElementById('publicationLlmTemplateSave');
+        var llmTemplateSaveWord = document.getElementById('publicationLlmTemplateSaveWord');
+        var llmTemplateDeleteBtn = document.getElementById('publicationLlmTemplateDelete');
+        var llmTemplateSuggestBtn = document.getElementById('publicationLlmTemplateSuggest');
+        var llmTemplateErrorBox = document.getElementById('publicationLlmTemplateError');
+        var llmTemplateDeleteModalEl = document.getElementById('publicationLlmTemplateDeleteModal');
+        var llmTemplateDeleteTitle = document.getElementById('publicationLlmTemplateDeleteTitle');
+        var llmTemplateDeleteError = document.getElementById('publicationLlmTemplateDeleteError');
+        var llmTemplateDeleteConfirm = document.getElementById('publicationLlmTemplateDeleteConfirm');
         // The mode of the panel: one main block on the part under the caret, a
         // block of its own in every part, or one main block over all parts —
         // either with the split shown to the model or with each part asked apart.
@@ -10996,6 +11126,16 @@ jQuery(document).ready(function () {
         var llmPollTimer = null;
         var llmStyleToken = 0;
         var llmTemplateTexts = Array.isArray(__LLM_TEMPLATE_TEXTS) ? __LLM_TEMPLATE_TEXTS.slice() : [];
+        // The rows the list and the block work on: code => {title, text, active}.
+        // The texts above stay in step with them, because the dialog greys out a
+        // line whose words are already kept.
+        var llmTemplates = (__LLM_TEMPLATES && typeof __LLM_TEMPLATES === 'object')
+            ? __LLM_TEMPLATES
+            : {};
+        // The row the block is editing: a code of a saved template, or an empty
+        // one for a text that has not been saved yet.
+        var llmTemplateEditing = null;
+        var llmTemplateDeleteCode = '';
         var llmHistoryPart = -1;
         var llmHistoryGroupId = '';
         var llmHistoryToken = 0;
@@ -11182,13 +11322,21 @@ jQuery(document).ready(function () {
             var empty = bulk ? !llmHasAnyText() : target === null;
             var emptyWord = bulk ? 'Все части пусты — править нечего.' : 'Часть пуста — править нечего.';
             var asked = !!(llmCommandField && llmCommandField.value.trim() !== '');
-            // The two senders answer to the same four reasons, so the word they both
-            // hand back is built once here; a handle with no reason of its own keeps
-            // the word its markup wrote.
-            var chatWord = silent ? 'Работа идёт в блоках частей.'
-                : (llmChatBusy ? 'Модель уже отвечает.'
-                    : (empty && !llmChatOff ? emptyWord
-                        : (!asked && !llmChatOff ? 'Команда не написана.' : '')));
+            var wants = llmFieldWants();
+            var nothingWanted = !wants.send && !wants.save;
+            // The one button does what the boxes ask: a send needs a part and a
+            // model, a save only needs words. A box with no words in the field
+            // makes the button idle either way.
+            var blocked = silent || nothingWanted || !asked;
+            if (wants.send) {
+                blocked = blocked || llmChatOff || empty || llmChatBusy;
+            }
+            var actionWord = silent ? 'Работа идёт в блоках частей.'
+                : (nothingWanted ? 'Отметьте «Отправить» или «Сохранить как шаблон».'
+                    : (!asked ? 'Команда не написана.'
+                        : (wants.send && llmChatBusy ? 'Модель уже отвечает.'
+                            : (wants.send && llmChatOff ? 'ИИ не настроен.'
+                                : (wants.send && empty ? emptyWord : '')))));
 
             if (llmSpellingBtn) {
                 llmSpellingBtn.disabled = silent || llmSpellingOff || empty || llmSpellingBusy;
@@ -11209,26 +11357,19 @@ jQuery(document).ready(function () {
             }
 
             if (llmSendKeyBtn) {
-                llmSendKeyBtn.disabled = silent || llmChatOff || empty || llmChatBusy || !asked;
-                llmSendKeyBtn.title = chatWord === '' ? llmSendKeyWord : chatWord;
+                llmSendKeyBtn.disabled = blocked;
+                llmSendKeyBtn.title = actionWord === '' ? llmSendKeyWord : actionWord;
             }
 
             if (llmSendBtn) {
-                llmSendBtn.disabled = silent || llmChatOff || empty || llmChatBusy || !asked;
-                llmSendBtn.title = chatWord === '' ? llmSendWord : chatWord;
+                llmSendBtn.disabled = blocked;
+                llmSendBtn.title = actionWord === '' ? llmSendWord : actionWord;
             }
 
-            // The handle that keeps the typed command among the templates follows
-            // the field alone: every letter lights it up, and the last one puts it
-            // out again — while a text already saved is never offered twice.
-            if (llmSaveTemplateBtn) {
-                llmSaveTemplateState(llmSaveTemplateBtn,
-                    llmCommandField ? llmCommandField.value : '');
-                if (silent) {
-                    llmSaveTemplateBtn.disabled = true;
-                    llmSaveTemplateBtn.title = 'Работа идёт в блоках частей.';
-                }
-            }
+            // The boxes and the hint under them say what the button will do;
+            // the list of templates follows the caret and the state of the field.
+            llmSyncActions();
+            llmTemplatePickerState();
 
             // Every clone answers to the same caret and the same words as the main
             // block, so the handles of all of them are restated by the same pass.
@@ -11253,24 +11394,570 @@ jQuery(document).ready(function () {
             update();
         }
 
-        // The words of the two handles that keep a command among the templates of
-        // the prompts: the one under the field and the one under a row of the
-        // dialog. A handle over an empty field has nothing to keep, and a handle
-        // over a text that is already a template is not offered a second time.
-        function llmSaveTemplateState(button, words) {
-            if (!button) {
+        // The texts the dialog knows as kept are read off the rows themselves:
+        // a save, a rename, a switch or a deletion changes one map, and the
+        // list of texts follows. A switched-off template does not count — the
+        // reader can keep the same words again and turn that row back on.
+        function llmTemplateRefreshTexts() {
+            llmTemplateTexts = Object.keys(llmTemplates).filter(function (code) {
+                return llmTemplates[code] && llmTemplates[code].active;
+            }).map(function (code) {
+                return llmTemplates[code].text;
+            });
+        }
+
+        function llmTemplateSortedCodes() {
+            return Object.keys(llmTemplates).sort(function (left, right) {
+                var a = llmTemplates[left] || {};
+                var b = llmTemplates[right] || {};
+
+                return String(a.title || a.text || '').localeCompare(
+                    String(b.title || b.text || ''), 'ru'
+                );
+            });
+        }
+
+        // The row the reader picked in the list, or null when nothing is chosen.
+        function llmTemplateChosen() {
+            if (!llmTemplateSelect) {
+                return null;
+            }
+
+            var code = llmTemplateSelect.value;
+
+            return code !== '' && llmTemplates[code]
+                ? { code: code, template: llmTemplates[code] }
+                : null;
+        }
+
+        // The list the dialog searches: the title of a template and its text
+        // both answer the query, so a row is found by the word it is called by
+        // and by the word it holds.
+        function llmTemplateMatcher(params, data) {
+            if (!params.term || String(params.term).trim() === '') {
+                return data;
+            }
+
+            var term = String(params.term).toLowerCase();
+            var title = String(data.text || '').toLowerCase();
+            var text = data.element
+                ? String(jQuery(data.element).attr('data-text') || '').toLowerCase()
+                : '';
+
+            return title.indexOf(term) !== -1 || text.indexOf(term) !== -1 ? data : null;
+        }
+
+        function llmTemplateOptionResult(data) {
+            if (!data.id) {
+                return data.text;
+            }
+
+            var text = data.element ? String(jQuery(data.element).attr('data-text') || '') : '';
+            var wrap = document.createElement('div');
+            var title = document.createElement('div');
+
+            title.className = 'small fw-semibold';
+            title.textContent = data.text;
+            wrap.appendChild(title);
+
+            if (text !== '') {
+                var hint = document.createElement('div');
+                hint.className = 'small text-muted text-truncate';
+                hint.textContent = text;
+                wrap.appendChild(hint);
+            }
+
+            return wrap;
+        }
+
+        // The options are drawn again after every change of the storage, so the
+        // list never shows a title that was rewritten or a row that is gone.
+        function llmTemplateSelectSync(chosen) {
+            if (!llmTemplateSelect) {
                 return;
             }
 
-            var value = String(words === undefined || words === null ? '' : words).trim();
-            var saved = value !== '' && llmTemplateTexts.indexOf(value) !== -1;
+            var value = chosen === undefined ? llmTemplateSelect.value : chosen;
+            var $select = window.jQuery ? jQuery(llmTemplateSelect) : null;
+            var widget = !!($select && $select.data('select2'));
 
-            button.disabled = value === '' || saved;
-            button.textContent = saved ? 'Сохранено как шаблон' : 'Сохранить как шаблон';
-            button.title = value === ''
-                ? 'Сначала напишите команду модели'
-                : (saved ? 'Этот текст уже есть среди шаблонов промтов'
-                    : 'Добавить текст в шаблоны промтов');
+            if (widget) {
+                $select.select2('destroy');
+            }
+
+            llmTemplateSelect.textContent = '';
+            llmTemplateSelect.appendChild(
+                new Option('Найти шаблон по заголовку или тексту', '', false, false)
+            );
+
+            llmTemplateSortedCodes().forEach(function (code) {
+                var row = llmTemplates[code];
+                var option = new Option(
+                    String(row.title || row.text || code) + (row.active ? '' : ' — выключен'),
+                    code,
+                    false,
+                    code === value
+                );
+
+                option.setAttribute('data-text', row.text || '');
+                option.setAttribute('data-active', row.active ? '1' : '0');
+                llmTemplateSelect.appendChild(option);
+            });
+
+            llmTemplateSelect.value = llmTemplates[value] ? value : '';
+
+            if (widget) {
+                $select.select2({
+                    width: '100%',
+                    placeholder: 'Найти шаблон по заголовку или тексту',
+                    allowClear: true,
+                    matcher: llmTemplateMatcher,
+                    templateResult: llmTemplateOptionResult,
+                });
+                $select.val(llmTemplateSelect.value).trigger('change.select2');
+            }
+
+            llmTemplatePickerState();
+        }
+
+        // The three handles of the list answer to the chosen row and to the
+        // state of the dialog: a field that asks nothing takes no template.
+        function llmTemplatePickerState() {
+            var chosen = llmTemplateChosen();
+
+            if (llmTemplateToFieldBtn) {
+                llmTemplateToFieldBtn.disabled = !chosen || !llmCommandField || llmCommandField.disabled;
+            }
+            if (llmTemplateToBlockBtn) {
+                llmTemplateToBlockBtn.disabled = !chosen;
+            }
+            if (llmTemplateSendNowBtn) {
+                llmTemplateSendNowBtn.disabled = !chosen || !llmCanReceiveCommand().ok;
+            }
+        }
+
+        function llmTemplatePutInField() {
+            var chosen = llmTemplateChosen();
+
+            if (!chosen || !llmCommandField) {
+                return;
+            }
+
+            llmCommandField.value = chosen.template.text;
+            resizeLlmCommand();
+            updateLlmControls();
+            llmCommandField.focus();
+            llmSay('Шаблон «' + (chosen.template.title || 'без заголовка') + '» в поле ввода.', 'ok');
+        }
+
+        function llmTemplateSendNow() {
+            var chosen = llmTemplateChosen();
+
+            if (!chosen || !llmCommandField) {
+                return;
+            }
+
+            var ready = llmCanReceiveCommand();
+            if (!ready.ok) {
+                llmSay(ready.reason, 'error');
+
+                return;
+            }
+
+            llmCommandField.value = chosen.template.text;
+            resizeLlmCommand();
+            updateLlmControls();
+            llmChat();
+        }
+
+        function llmCanReceiveCommand() {
+            if (llmChatOff) {
+                return { ok: false, reason: 'ИИ не настроен — отправлять некому.' };
+            }
+
+            if (llmModeIsBulk(llmMode())) {
+                return llmHasAnyText()
+                    ? { ok: true, reason: '' }
+                    : { ok: false, reason: 'Все части пусты — спрашивать не о чем.' };
+            }
+
+            var target = llmTarget();
+            if (!target) {
+                return { ok: false, reason: 'Части для запроса нет.' };
+            }
+            if (String(target.text).trim() === '') {
+                return { ok: false, reason: 'Часть пуста — спрашивать не о чем.' };
+            }
+
+            return { ok: true, reason: '' };
+        }
+
+        // --- the block that edits one template --------------------------------
+
+        function llmTemplatePreview() {
+            var title = llmTemplateTitleField ? llmTemplateTitleField.value.trim() : '';
+            var text = llmTemplateTextField ? llmTemplateTextField.value.trim() : '';
+
+            if (llmTemplatePreviewTitle) {
+                llmTemplatePreviewTitle.textContent = title || 'Без заголовка';
+            }
+            if (llmTemplatePreviewText) {
+                llmTemplatePreviewText.textContent = text || 'Текст шаблона пуст';
+            }
+        }
+
+        function llmTemplateShowError(words) {
+            if (!llmTemplateErrorBox) {
+                return;
+            }
+
+            llmTemplateErrorBox.textContent = words || '';
+            llmTemplateErrorBox.classList.toggle('d-none', !words);
+        }
+
+        function llmTemplateSyncState() {
+            var isNew = !llmTemplateEditing || llmTemplateEditing.code === '';
+
+            if (llmTemplateBadge) {
+                llmTemplateBadge.textContent = isNew ? 'Новый' : 'Сохранённый';
+                llmTemplateBadge.className = 'badge rounded-pill ' + (isNew
+                    ? 'bg-success-subtle text-success'
+                    : 'bg-secondary-subtle text-secondary');
+            }
+            if (llmTemplateActiveBox) {
+                llmTemplateActiveBox.classList.toggle('d-none', isNew);
+            }
+            if (llmTemplateDeleteBtn) {
+                llmTemplateDeleteBtn.classList.toggle('d-none', isNew);
+            }
+            if (llmTemplateSaveWord) {
+                llmTemplateSaveWord.textContent = isNew ? 'Сохранить шаблон' : 'Сохранить изменения';
+            }
+        }
+
+        // The block opens with a saved row (a code and the words of that row) or
+        // with the text of the field, which has no code until the first save.
+        function llmTemplateOpen(row) {
+            if (!llmTemplateBox || !llmTemplateTitleField || !llmTemplateTextField) {
+                return;
+            }
+
+            var code = row && row.code ? row.code : '';
+
+            llmTemplateEditing = {
+                code: code,
+                active: row ? row.active !== false : true,
+            };
+            llmTemplateTitleField.value = row && row.title ? row.title : '';
+            llmTemplateTextField.value = row && row.text ? row.text : '';
+            if (llmTemplateActiveField) {
+                llmTemplateActiveField.checked = llmTemplateEditing.active;
+            }
+
+            llmTemplateShowError('');
+            llmTemplateSyncState();
+            llmTemplatePreview();
+            llmTemplateBox.classList.remove('d-none');
+            if (llmTemplateBox.scrollIntoView) {
+                llmTemplateBox.scrollIntoView({ block: 'nearest' });
+            }
+        }
+
+        function llmTemplateClose() {
+            llmTemplateEditing = null;
+            if (llmTemplateBox) {
+                llmTemplateBox.classList.add('d-none');
+            }
+        }
+
+        function llmTemplateSave() {
+            if (!llmTemplateEditing || !llmTemplateTextField) {
+                return;
+            }
+
+            var text = llmTemplateTextField.value.trim();
+            if (text === '') {
+                llmTemplateShowError('Напишите текст шаблона.');
+                llmTemplateTextField.focus();
+
+                return;
+            }
+
+            var title = llmTemplateTitleField ? llmTemplateTitleField.value.trim() : '';
+            var isNew = llmTemplateEditing.code === '';
+            var code = llmTemplateEditing.code;
+            var active = isNew ? true : !!(llmTemplateActiveField && llmTemplateActiveField.checked);
+
+            llmTemplateShowError('');
+            if (llmTemplateSaveBtn) {
+                llmTemplateSaveBtn.disabled = true;
+            }
+            if (llmTemplateSaveWord) {
+                llmTemplateSaveWord.textContent = 'Сохраняю…';
+            }
+
+            var work = isNew
+                ? postForJson(__LLM_TEMPLATE_SAVE_URL, { llmCommand: text, llmTitle: title })
+                : postForJson(__LLM_TEMPLATE_UPDATE_URL, {
+                    llmCode: code,
+                    llmCommand: text,
+                    llmTitle: title,
+                });
+
+            work.then(function (payload) {
+                if (payload.ok !== true) {
+                    throw new Error(payload.error || 'Не удалось сохранить шаблон.');
+                }
+                // A new text is named by its digest on the server, so the same
+                // words cannot stand in two active rows: an unchanged repeat is
+                // not a new template and must not close the block as if it were.
+                if (isNew && payload.created !== true && payload.reactivated !== true) {
+                    throw new Error('Такой текст уже сохранён в другом шаблоне. Измените его.');
+                }
+
+                var savedCode = payload.code;
+                var savedTitle = payload.title || '';
+
+                if (!isNew && code !== savedCode) {
+                    delete llmTemplates[code];
+                }
+
+                llmTemplates[savedCode] = { title: savedTitle, text: text, active: active };
+                llmTemplateEditing = { code: savedCode, active: active };
+                if (llmTemplateTitleField) {
+                    llmTemplateTitleField.value = savedTitle;
+                }
+                llmTemplateRefreshTexts();
+                llmTemplateSelectSync(savedCode);
+                llmTemplateSyncState();
+                llmTemplatePreview();
+                llmSay((isNew ? 'Шаблон сохранён' : 'Шаблон изменён')
+                    + (savedTitle ? ' «' + savedTitle + '»' : '') + '.', 'ok');
+                updateLlmControls();
+            }).catch(function (error) {
+                llmTemplateShowError(error && error.message ? error.message : String(error));
+            }).then(function () {
+                if (llmTemplateSaveBtn) {
+                    llmTemplateSaveBtn.disabled = false;
+                }
+                llmTemplateSyncState();
+            });
+        }
+
+        function llmTemplateToggleActive() {
+            if (!llmTemplateEditing || llmTemplateEditing.code === '' || !llmTemplateActiveField) {
+                return;
+            }
+
+            var code = llmTemplateEditing.code;
+            var wanted = llmTemplateActiveField.checked;
+
+            llmTemplateActiveField.disabled = true;
+            postForJson(__LLM_TEMPLATE_TOGGLE_URL, { llmCode: code, llmActive: wanted ? '1' : '0' })
+                .then(function (payload) {
+                    if (payload.ok !== true) {
+                        throw new Error(payload.error || 'Не удалось переключить шаблон.');
+                    }
+
+                    var active = payload.active === true;
+                    if (llmTemplates[code]) {
+                        llmTemplates[code].active = active;
+                    }
+                    llmTemplateEditing.active = active;
+                    llmTemplateRefreshTexts();
+                    llmTemplateSelectSync(llmTemplateSelect ? llmTemplateSelect.value : '');
+                    llmSay(active
+                        ? 'Шаблон снова активен.'
+                        : 'Шаблон выключен: диалог больше не считает его текст сохранённым.', 'ok');
+                    updateLlmControls();
+                }).catch(function (error) {
+                    llmTemplateActiveField.checked = !wanted;
+                    llmTemplateShowError(error && error.message ? error.message : String(error));
+                }).then(function () {
+                    llmTemplateActiveField.disabled = false;
+                });
+        }
+
+        function llmTemplateAskDelete() {
+            if (!llmTemplateEditing || llmTemplateEditing.code === '') {
+                return;
+            }
+
+            llmTemplateDeleteCode = llmTemplateEditing.code;
+            if (llmTemplateDeleteTitle) {
+                var name = llmTemplateTitleField ? llmTemplateTitleField.value.trim() : '';
+                llmTemplateDeleteTitle.textContent = '«' + (name || 'Без заголовка') + '»';
+            }
+            if (llmTemplateDeleteError) {
+                llmTemplateDeleteError.textContent = '';
+                llmTemplateDeleteError.classList.add('d-none');
+            }
+            if (llmTemplateDeleteModalEl && window.bootstrap) {
+                bootstrap.Modal.getOrCreateInstance(llmTemplateDeleteModalEl).show();
+            }
+        }
+
+        function llmTemplateDoDelete() {
+            if (llmTemplateDeleteCode === '') {
+                return;
+            }
+
+            var code = llmTemplateDeleteCode;
+
+            if (llmTemplateDeleteConfirm) {
+                llmTemplateDeleteConfirm.disabled = true;
+                llmTemplateDeleteConfirm.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Удаляю…';
+            }
+
+            postForJson(__LLM_TEMPLATE_DELETE_URL, { llmCode: code }).then(function (payload) {
+                if (payload.ok !== true) {
+                    throw new Error(payload.error || 'Не удалось удалить шаблон.');
+                }
+
+                delete llmTemplates[code];
+                llmTemplateDeleteCode = '';
+                if (llmTemplateEditing && llmTemplateEditing.code === code) {
+                    llmTemplateClose();
+                }
+                llmTemplateRefreshTexts();
+                llmTemplateSelectSync('');
+                llmSay('Шаблон удалён.', 'ok');
+                updateLlmControls();
+                if (llmTemplateDeleteModalEl && window.bootstrap) {
+                    bootstrap.Modal.getOrCreateInstance(llmTemplateDeleteModalEl).hide();
+                }
+            }).catch(function (error) {
+                if (llmTemplateDeleteError) {
+                    llmTemplateDeleteError.textContent = error && error.message
+                        ? error.message
+                        : String(error);
+                    llmTemplateDeleteError.classList.remove('d-none');
+                }
+            }).then(function () {
+                if (llmTemplateDeleteConfirm) {
+                    llmTemplateDeleteConfirm.disabled = false;
+                    llmTemplateDeleteConfirm.innerHTML = '<i class="bi bi-trash me-1"></i>Удалить';
+                }
+            });
+        }
+
+        function llmTemplateSuggestTitle() {
+            var text = llmTemplateTextField ? llmTemplateTextField.value.trim() : '';
+
+            if (text === '') {
+                llmTemplateShowError('Сначала напишите текст шаблона.');
+                if (llmTemplateTextField) {
+                    llmTemplateTextField.focus();
+                }
+
+                return;
+            }
+
+            llmTemplateShowError('');
+            if (llmTemplateSuggestBtn) {
+                llmTemplateSuggestBtn.disabled = true;
+                llmTemplateSuggestBtn.textContent = 'Придумываю…';
+            }
+            postForJson(__LLM_TEMPLATE_TITLE_URL, { llmCommand: text }).then(function (payload) {
+                if (payload.ok !== true) {
+                    throw new Error(payload.error || 'Модель не ответила.');
+                }
+
+                if (llmTemplateTitleField) {
+                    llmTemplateTitleField.value = payload.title || '';
+                }
+                llmTemplatePreview();
+            }).catch(function (error) {
+                llmTemplateShowError(error && error.message ? error.message : String(error));
+            }).then(function () {
+                if (llmTemplateSuggestBtn) {
+                    llmTemplateSuggestBtn.disabled = false;
+                    llmTemplateSuggestBtn.textContent = 'Придумать заголовок';
+                }
+            });
+        }
+
+        // --- one button, two checkboxes ---------------------------------------
+
+        function llmFieldWants() {
+            return {
+                send: !llmDoSendInput || llmDoSendInput.checked,
+                save: !!(llmDoSaveInput && llmDoSaveInput.checked),
+                viaBlock: !!(llmDoSaveBlockInput && llmDoSaveBlockInput.checked),
+            };
+        }
+
+        // The way through the block only makes sense over a save; a box without
+        // its save does nothing, so it goes out and darkens with it.
+        function llmSyncSaveBlock() {
+            if (!llmDoSaveBlockInput) {
+                return;
+            }
+
+            var save = !!(llmDoSaveInput && llmDoSaveInput.checked);
+
+            llmDoSaveBlockInput.disabled = !save;
+            if (!save) {
+                llmDoSaveBlockInput.checked = false;
+            }
+        }
+
+        function llmActionHintText() {
+            var wants = llmFieldWants();
+
+            if (wants.save && wants.viaBlock) {
+                return wants.send
+                    ? 'Текст уйдёт модели и откроется в блоке шаблона: поправьте заголовок и текст, затем сохраните.'
+                    : 'Текст откроется в блоке шаблона: поправьте заголовок и текст, затем сохраните. Модель не вызывается.';
+            }
+            if (wants.save) {
+                return wants.send
+                    ? 'Текст уйдёт модели и сразу сохранится как шаблон промта.'
+                    : 'Текст сохранится как шаблон промта, модель не вызывается.';
+            }
+            if (wants.send) {
+                return 'Ответ появится в диалоге. Чтобы подставить его в «Текст публикации», нажмите «Принять» под ответом.';
+            }
+
+            return 'Отметьте «Отправить» или «Сохранить как шаблон» — иначе кнопке нечего делать.';
+        }
+
+        function llmSyncActions() {
+            llmSyncSaveBlock();
+            if (llmActionHint) {
+                llmActionHint.textContent = llmActionHintText();
+            }
+        }
+
+        // The one button of the field: the checked boxes decide what it does.
+        // A save through the block writes nothing yet — it fills the block and
+        // lets the reader name the template before the row appears.
+        function llmFieldAction() {
+            var command = llmCommandField ? llmCommandField.value.trim() : '';
+
+            if (command === '') {
+                return;
+            }
+
+            var wants = llmFieldWants();
+            if (!wants.send && !wants.save) {
+                return;
+            }
+
+            if (wants.save) {
+                if (wants.viaBlock) {
+                    llmTemplateOpen({ code: '', title: '', text: command, active: true });
+                    if (llmTemplateTitleField) {
+                        llmTemplateTitleField.focus();
+                    }
+                } else {
+                    llmSaveTemplateCommand(command, llmSay, updateLlmControls);
+                }
+            }
+
+            if (wants.send) {
+                llmChat();
+            }
         }
 
         // One save for both handles. The words of the answer belong to the block
@@ -11281,9 +11968,14 @@ jQuery(document).ready(function () {
                 if (payload.ok !== true) {
                     throw new Error(payload.error || 'Не удалось сохранить шаблон.');
                 }
-                if (llmTemplateTexts.indexOf(value) === -1) {
-                    llmTemplateTexts.push(value);
-                }
+
+                llmTemplates[payload.code] = {
+                    title: payload.title || '',
+                    text: value,
+                    active: true,
+                };
+                llmTemplateRefreshTexts();
+                llmTemplateSelectSync(llmTemplateSelect ? llmTemplateSelect.value : '');
                 if (onSaved) {
                     onSaved();
                 }
@@ -12272,7 +12964,7 @@ jQuery(document).ready(function () {
                 // often as it is one, and the field that holds it has to keep both.
                 if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault();
-                    llmChat();
+                    llmFieldAction();
                 }
             });
             // The two senders answer to the field: they light up with its first word and
@@ -12280,24 +12972,99 @@ jQuery(document).ready(function () {
             llmCommandField.addEventListener('input', resizeLlmCommand);
             llmCommandField.addEventListener('input', updateLlmControls);
         }
+        // The one button of the field asks the boxes what it is asked to do.
         if (llmSendKeyBtn) {
-            llmSendKeyBtn.addEventListener('click', llmChat);
+            llmSendKeyBtn.addEventListener('click', llmFieldAction);
         }
+        // The hidden handle keeps the plain send: the block of a part and the
+        // older callers reach the dialog through it and never keep a template.
         if (llmSendBtn) {
             llmSendBtn.addEventListener('click', llmChat);
         }
-        // The command travels to the templates of the prompts from the field too,
-        // before any send: the same save the row of a sent command offers.
-        if (llmSaveTemplateBtn) {
-            llmSaveTemplateBtn.addEventListener('click', function () {
-                var value = llmCommandField ? llmCommandField.value.trim() : '';
+        // The boxes rewrite the hint the moment they change and take the way
+        // through the block away together with the save it belongs to.
+        [llmDoSendInput, llmDoSaveInput, llmDoSaveBlockInput].forEach(function (input) {
+            if (input) {
+                input.addEventListener('change', function () {
+                    llmSyncActions();
+                    updateLlmControls();
+                });
+            }
+        });
 
-                if (value === '') {
-                    return;
-                }
-                llmSaveTemplateCommand(value, llmSay, updateLlmControls);
+        // --- the searchable list of templates --------------------------------
+        if (window.jQuery && llmTemplateSelect) {
+            jQuery(llmTemplateSelect).select2({
+                width: '100%',
+                placeholder: 'Найти шаблон по заголовку или тексту',
+                allowClear: true,
+                matcher: llmTemplateMatcher,
+                templateResult: llmTemplateOptionResult,
             });
         }
+        if (llmTemplateSelect) {
+            llmTemplateSelect.addEventListener('change', llmTemplatePickerState);
+            // select2 reports its own clearing through jQuery, not through the
+            // native event, so the handles follow both.
+            if (window.jQuery) {
+                jQuery(llmTemplateSelect).on('select2:select select2:unselect', llmTemplatePickerState);
+            }
+        }
+        if (llmTemplateToFieldBtn) {
+            llmTemplateToFieldBtn.addEventListener('click', llmTemplatePutInField);
+        }
+        if (llmTemplateToBlockBtn) {
+            llmTemplateToBlockBtn.addEventListener('click', function () {
+                var chosen = llmTemplateChosen();
+
+                if (!chosen) {
+                    return;
+                }
+                llmTemplateOpen({
+                    code: chosen.code,
+                    title: chosen.template.title,
+                    text: chosen.template.text,
+                    active: chosen.template.active !== false,
+                });
+            });
+        }
+        if (llmTemplateSendNowBtn) {
+            llmTemplateSendNowBtn.addEventListener('click', llmTemplateSendNow);
+        }
+
+        // --- the block that edits one template --------------------------------
+        if (llmTemplateTitleField) {
+            llmTemplateTitleField.addEventListener('input', llmTemplatePreview);
+        }
+        if (llmTemplateTextField) {
+            llmTemplateTextField.addEventListener('input', llmTemplatePreview);
+        }
+        if (llmTemplateSaveBtn) {
+            llmTemplateSaveBtn.addEventListener('click', llmTemplateSave);
+        }
+        if (llmTemplateDeleteBtn) {
+            llmTemplateDeleteBtn.addEventListener('click', llmTemplateAskDelete);
+        }
+        if (llmTemplateDeleteConfirm) {
+            llmTemplateDeleteConfirm.addEventListener('click', llmTemplateDoDelete);
+        }
+        if (llmTemplateActiveField) {
+            llmTemplateActiveField.addEventListener('change', llmTemplateToggleActive);
+        }
+        if (llmTemplateSuggestBtn) {
+            llmTemplateSuggestBtn.addEventListener('click', llmTemplateSuggestTitle);
+        }
+        if (llmTemplateCloseBtn) {
+            llmTemplateCloseBtn.addEventListener('click', llmTemplateClose);
+        }
+        // The search list opens with the rows the server drew, but the widget
+        // wants its own markup: the map is turned into options once here.
+        llmTemplateRefreshTexts();
+        if (llmTemplateSelect) {
+            llmTemplateSelectSync('');
+        }
+        llmSyncActions();
+        updateLlmControls();
         // The caret moves between the parts by a click, and the dialog follows it: the
         // conversation the reader sees is the conversation of the part he is looking at.
         partsBox.addEventListener('focusin', llmHistory);
@@ -12602,10 +13369,6 @@ jQuery(document).ready(function () {
                         refs.publicationLlmSend.disabled = llmChatOff || !live || empty
                             || panel.chatBusy || !asked;
                     }
-                    if (refs.publicationLlmSaveTemplate) {
-                        llmSaveTemplateState(refs.publicationLlmSaveTemplate,
-                            refs.publicationLlmCommand ? refs.publicationLlmCommand.value : '');
-                    }
                 },
             };
 
@@ -12627,18 +13390,6 @@ jQuery(document).ready(function () {
             if (refs.publicationLlmSend) {
                 refs.publicationLlmSend.addEventListener('click', function () {
                     llmPartChat(panel);
-                });
-            }
-            if (refs.publicationLlmSaveTemplate) {
-                refs.publicationLlmSaveTemplate.addEventListener('click', function () {
-                    var value = refs.publicationLlmCommand
-                        ? refs.publicationLlmCommand.value.trim()
-                        : '';
-
-                    if (value === '') {
-                        return;
-                    }
-                    llmSaveTemplateCommand(value, panel.say, panel.update);
                 });
             }
             if (refs.publicationLlmCancelWait) {
@@ -12698,12 +13449,22 @@ jQuery(document).ready(function () {
                 if (modes) {
                     modes.remove();
                 }
+                // A part's block asks the model and nothing else: the list of
+                // templates and the block that edits one are the reader's, not
+                // the part's, and they stay in the main panel alone.
+                ['#publicationLlmTemplatePicker', '#publicationLlmActions',
+                    '#publicationLlmTemplateBox'].forEach(function (selector) {
+                    var element = clone.querySelector(selector);
+                    if (element) {
+                        element.remove();
+                    }
+                });
 
                 var refs = {};
                 [
                     'publicationLlmStatus', 'publicationLlmCancelWait', 'publicationLlmSpelling',
                     'publicationLlmStyle', 'publicationLlmThreads', 'publicationLlmCommand',
-                    'publicationLlmSendKey', 'publicationLlmSend', 'publicationLlmSaveTemplate',
+                    'publicationLlmSendKey', 'publicationLlmSend',
                 ].forEach(function (base) {
                     refs[base] = clone.querySelector('#' + base);
                 });

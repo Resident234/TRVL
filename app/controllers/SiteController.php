@@ -989,6 +989,9 @@ class SiteController extends Controller
             'llmPromptTemplates' => $this->promptTemplates !== null
                 ? $this->promptTemplates->promptTemplateTexts()
                 : [],
+            'llmTemplateRows' => $this->promptTemplates !== null
+                ? $this->promptTemplates->promptTemplates()
+                : [],
             'settings' => $settings,
             'now' => gmdate('Y-m-d H:i:s'),
         ];
