@@ -1728,8 +1728,11 @@ CSS
                                             the publication is cut. The two switches sit at the ends of
                                             one row — the per-part block on the left, the all-parts block
                                             on the right — and the ways of the latter hang under it. The
-                                            server learns none of it: the page picks the shape and the
-                                            payloads differ. */ ?>
+                                            switch and the ways start from one left edge, so their
+                                            controls stand in a single vertical line instead of the
+                                            boxes drifting apart with their widths. The server learns
+                                            none of it: the page picks the shape and the payloads
+                                            differ. */ ?>
                                     <div class="publication-llm-modes mb-2 d-none" id="publicationLlmModes">
                                         <div class="d-flex flex-wrap align-items-start gap-2">
                                             <div class="form-check form-switch mb-1"
@@ -1743,7 +1746,7 @@ CSS
                                                 </label>
                                             </div>
                                             <div class="ms-auto d-none" id="publicationLlmAllPartsBox">
-                                                <div class="d-flex flex-column align-items-end">
+                                                <div class="d-flex flex-column align-items-start">
                                                     <div class="form-check form-switch mb-1"
                                                          data-bs-toggle="popover" data-bs-trigger="hover"
                                                          data-bs-placement="top-start" data-bs-custom-class="popover-info"
@@ -1844,8 +1847,23 @@ CSS
                                                 <i class="bi bi-send"></i>
                                             </button>
                                         </div>
-                                        <div class="form-text mt-1">
-                                            Ответ появится в диалоге. Чтобы подставить его в «Текст публикации», нажмите «Принять» под ответом.
+                                        <?php /* The line under the field carries the handle that keeps the
+                                               command among the templates of the prompts before it is sent,
+                                               and under it the hint about the answer: the save belongs to
+                                               the text and not to the send, so the handle answers to the
+                                               field — it lights up with the first letter and goes out over
+                                               a text already saved. The words are the ones a sent command
+                                               wears under it in the dialog. */ ?>
+                                        <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                                            <button type="button"
+                                                    class="btn btn-link btn-sm p-0 text-decoration-none ms-auto"
+                                                    id="publicationLlmSaveTemplate"
+                                                    title="Добавить текст из поля в шаблоны промтов">
+                                                Сохранить как шаблон
+                                            </button>
+                                            <div class="form-text my-0">
+                                                Ответ появится в диалоге. Чтобы подставить его в «Текст публикации», нажмите «Принять» под ответом.
+                                            </div>
                                         </div>
                                         <button type="button" class="d-none"
                                                 id="publicationLlmSend"
@@ -10953,6 +10971,7 @@ jQuery(document).ready(function () {
         var llmCommandField = document.getElementById('publicationLlmCommand');
         var llmSendKeyBtn = document.getElementById('publicationLlmSendKey');
         var llmSendBtn = document.getElementById('publicationLlmSend');
+        var llmSaveTemplateBtn = document.getElementById('publicationLlmSaveTemplate');
         // The mode of the panel: one main block on the part under the caret, a
         // block of its own in every part, or one main block over all parts —
         // either with the split shown to the model or with each part asked apart.
@@ -11199,6 +11218,18 @@ jQuery(document).ready(function () {
                 llmSendBtn.title = chatWord === '' ? llmSendWord : chatWord;
             }
 
+            // The handle that keeps the typed command among the templates follows
+            // the field alone: every letter lights it up, and the last one puts it
+            // out again — while a text already saved is never offered twice.
+            if (llmSaveTemplateBtn) {
+                llmSaveTemplateState(llmSaveTemplateBtn,
+                    llmCommandField ? llmCommandField.value : '');
+                if (silent) {
+                    llmSaveTemplateBtn.disabled = true;
+                    llmSaveTemplateBtn.title = 'Работа идёт в блоках частей.';
+                }
+            }
+
             // Every clone answers to the same caret and the same words as the main
             // block, so the handles of all of them are restated by the same pass.
             (llmPartPanels || []).forEach(function (panel) {
@@ -11222,6 +11253,55 @@ jQuery(document).ready(function () {
             update();
         }
 
+        // The words of the two handles that keep a command among the templates of
+        // the prompts: the one under the field and the one under a row of the
+        // dialog. A handle over an empty field has nothing to keep, and a handle
+        // over a text that is already a template is not offered a second time.
+        function llmSaveTemplateState(button, words) {
+            if (!button) {
+                return;
+            }
+
+            var value = String(words === undefined || words === null ? '' : words).trim();
+            var saved = value !== '' && llmTemplateTexts.indexOf(value) !== -1;
+
+            button.disabled = value === '' || saved;
+            button.textContent = saved ? 'Сохранено как шаблон' : 'Сохранить как шаблон';
+            button.title = value === ''
+                ? 'Сначала напишите команду модели'
+                : (saved ? 'Этот текст уже есть среди шаблонов промтов'
+                    : 'Добавить текст в шаблоны промтов');
+        }
+
+        // One save for both handles. The words of the answer belong to the block
+        // the handle stands in, so the status line is handed in by the caller:
+        // the main panel keeps its own, a part's block keeps its own.
+        function llmSaveTemplateCommand(value, say, onSaved) {
+            postForJson(__LLM_TEMPLATE_SAVE_URL, { llmCommand: value }).then(function (payload) {
+                if (payload.ok !== true) {
+                    throw new Error(payload.error || 'Не удалось сохранить шаблон.');
+                }
+                if (llmTemplateTexts.indexOf(value) === -1) {
+                    llmTemplateTexts.push(value);
+                }
+                if (onSaved) {
+                    onSaved();
+                }
+                if (payload.reactivated === true) {
+                    say('Шаблон снова активен'
+                        + (payload.title ? ' «' + payload.title + '»' : '') + '.', 'ok');
+                } else {
+                    say(payload.created === false
+                        ? 'Этот текст уже сохранён как шаблон.'
+                        : 'Текст сохранён как шаблон промта'
+                            + (payload.title ? ' «' + payload.title + '»' : '') + '.', 'ok');
+                }
+            }).catch(function (error) {
+                say('Не удалось сохранить шаблон: '
+                    + (error && error.message ? error.message : error), 'error');
+            });
+        }
+
         // A row of the dialog is the row of the ui-kit: the glyph of who spoke, the
         // words under it, the line under those. They are written as words and never
         // as markup, because an answer of the model is a text nobody vouched for, and
@@ -11231,7 +11311,7 @@ jQuery(document).ready(function () {
         // identical lines find one row; the page only greys out a line it knows
         // and remembers a new one after the first save. The title is written by
         // the model on the server and comes back in the answer of the save.
-        function llmTemplateButton(text) {
+        function llmTemplateButton(text, say) {
             var value = String(text).trim();
             var button = document.createElement('button');
             button.type = 'button';
@@ -11247,26 +11327,8 @@ jQuery(document).ready(function () {
 
             state(llmTemplateTexts.indexOf(value) !== -1);
             button.addEventListener('click', function () {
-                postForJson(__LLM_TEMPLATE_SAVE_URL, { llmCommand: value }).then(function (payload) {
-                    if (payload.ok !== true) {
-                        throw new Error(payload.error || 'Не удалось сохранить шаблон.');
-                    }
-                    if (llmTemplateTexts.indexOf(value) === -1) {
-                        llmTemplateTexts.push(value);
-                    }
+                llmSaveTemplateCommand(value, say || llmSay, function () {
                     state(true);
-                    if (payload.reactivated === true) {
-                        llmSay('Шаблон снова активен'
-                            + (payload.title ? ' «' + payload.title + '»' : '') + '.', 'ok');
-                    } else {
-                        llmSay(payload.created === false
-                            ? 'Этот текст уже сохранён как шаблон.'
-                            : 'Текст сохранён как шаблон промта'
-                                + (payload.title ? ' «' + payload.title + '»' : '') + '.', 'ok');
-                    }
-                }).catch(function (error) {
-                    llmSay('Не удалось сохранить шаблон: '
-                        + (error && error.message ? error.message : error), 'error');
                 });
             });
 
@@ -11277,7 +11339,7 @@ jQuery(document).ready(function () {
             return llmAddRowInto(llmThreadsBox, role, words);
         }
 
-        function llmAddRowInto(threadsBox, role, words) {
+        function llmAddRowInto(threadsBox, role, words, say) {
             var row = document.createElement('div');
             var line = document.createElement('div');
             var mark = document.createElement('i');
@@ -11294,7 +11356,7 @@ jQuery(document).ready(function () {
                 text.textContent = words;
                 body.appendChild(text);
                 if (role === 'user') {
-                    body.appendChild(llmTemplateButton(words));
+                    body.appendChild(llmTemplateButton(words, say));
                 }
             }
 
@@ -11963,6 +12025,7 @@ jQuery(document).ready(function () {
             llmAddRow('user', command);
             llmCommandField.value = '';
             resizeLlmCommand();
+            updateLlmControls();
 
             var parts = llmPartsPayload();
             var groupId = llmGroupId();
@@ -12077,6 +12140,7 @@ jQuery(document).ready(function () {
             llmAddRow('user', command);
             llmCommandField.value = '';
             resizeLlmCommand();
+            updateLlmControls();
 
             console.log('[LLM] Запрос в диалог:', {
                 order: target.index,
@@ -12221,6 +12285,18 @@ jQuery(document).ready(function () {
         }
         if (llmSendBtn) {
             llmSendBtn.addEventListener('click', llmChat);
+        }
+        // The command travels to the templates of the prompts from the field too,
+        // before any send: the same save the row of a sent command offers.
+        if (llmSaveTemplateBtn) {
+            llmSaveTemplateBtn.addEventListener('click', function () {
+                var value = llmCommandField ? llmCommandField.value.trim() : '';
+
+                if (value === '') {
+                    return;
+                }
+                llmSaveTemplateCommand(value, llmSay, updateLlmControls);
+            });
         }
         // The caret moves between the parts by a click, and the dialog follows it: the
         // conversation the reader sees is the conversation of the part he is looking at.
@@ -12427,6 +12503,7 @@ jQuery(document).ready(function () {
             panel.addRow('user', command);
             panel.refs.publicationLlmCommand.value = '';
             panel.resize();
+            panel.update();
 
             postForJson(__LLM_CHAT_URL, {
                 llmPartGroupId: llmGroupId(),
@@ -12479,7 +12556,7 @@ jQuery(document).ready(function () {
                     llmSayInto(refs.publicationLlmStatus, words, kind);
                 },
                 addRow: function (role, words) {
-                    return llmAddRowInto(refs.publicationLlmThreads, role, words);
+                    return llmAddRowInto(refs.publicationLlmThreads, role, words, panel.say);
                 },
                 resize: function () {
                     var field = refs.publicationLlmCommand;
@@ -12525,6 +12602,10 @@ jQuery(document).ready(function () {
                         refs.publicationLlmSend.disabled = llmChatOff || !live || empty
                             || panel.chatBusy || !asked;
                     }
+                    if (refs.publicationLlmSaveTemplate) {
+                        llmSaveTemplateState(refs.publicationLlmSaveTemplate,
+                            refs.publicationLlmCommand ? refs.publicationLlmCommand.value : '');
+                    }
                 },
             };
 
@@ -12546,6 +12627,18 @@ jQuery(document).ready(function () {
             if (refs.publicationLlmSend) {
                 refs.publicationLlmSend.addEventListener('click', function () {
                     llmPartChat(panel);
+                });
+            }
+            if (refs.publicationLlmSaveTemplate) {
+                refs.publicationLlmSaveTemplate.addEventListener('click', function () {
+                    var value = refs.publicationLlmCommand
+                        ? refs.publicationLlmCommand.value.trim()
+                        : '';
+
+                    if (value === '') {
+                        return;
+                    }
+                    llmSaveTemplateCommand(value, panel.say, panel.update);
                 });
             }
             if (refs.publicationLlmCancelWait) {
@@ -12610,7 +12703,7 @@ jQuery(document).ready(function () {
                 [
                     'publicationLlmStatus', 'publicationLlmCancelWait', 'publicationLlmSpelling',
                     'publicationLlmStyle', 'publicationLlmThreads', 'publicationLlmCommand',
-                    'publicationLlmSendKey', 'publicationLlmSend',
+                    'publicationLlmSendKey', 'publicationLlmSend', 'publicationLlmSaveTemplate',
                 ].forEach(function (base) {
                     refs[base] = clone.querySelector('#' + base);
                 });

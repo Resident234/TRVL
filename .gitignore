@@ -1,4 +1,5 @@
 .env
+AGENTS.md
 /app/vendor/
 /app/runtime/
 /app/web/assets/
