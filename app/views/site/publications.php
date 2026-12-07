@@ -1922,13 +1922,16 @@ CSS
                                     </div>
                                 </div>
 
+                                </div>
+
                                 <?php /* The block that manages one template. It stands under the
                                        card of the dialog and borrows the switch and the bin of the
                                        settings page: a saved row is renamed, rewritten, turned
                                        off or removed here, a draft gets its title before the
-                                       first save gives it a code. */ ?>
+                                       first save gives it a code. Its place is outside the main
+                                       panel, so the dimming of the per-part shape does not dim
+                                       the row a history opens here. */ ?>
                                 <?= $this->render('_publication_llm_template_box') ?>
-                                </div>
 
                                 <?php /* The last of the three places: under the bottom block, so a list of
                                        N parts always offers N + 1 of them. The row is outside the box the
