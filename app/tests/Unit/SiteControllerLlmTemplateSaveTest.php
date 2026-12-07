@@ -78,8 +78,10 @@ final class SiteControllerLlmTemplateSaveTest extends Unit
 
         $this->assertTrue($first['ok']);
         $this->assertTrue($first['created']);
+        $this->assertFalse($first['reactivated']);
         $this->assertTrue($second['ok']);
         $this->assertFalse($second['created']);
+        $this->assertFalse($second['reactivated']);
         $this->assertSame($first['code'], $second['code']);
         $this->assertSame('Сократи текст', $first['title']);
         $this->assertSame(
@@ -117,5 +119,25 @@ final class SiteControllerLlmTemplateSaveTest extends Unit
             ['title' => 'Проверка орфографии', 'text' => 'Проверь орфографию и пунктуацию'],
             $repository->values[$data['code']],
         );
+    }
+
+    public function testSavingASwitchedOffTextTurnsTheSameRowBackOn(): void
+    {
+        $code = LlmPromptTemplateService::promptTemplateCode('Сократи текст');
+        $repository = new InMemoryLlmPromptTemplateRepository([
+            $code => ['title' => 'Сокращение', 'text' => 'Сократи текст'],
+        ]);
+        $repository->active[$code] = false;
+        $controller = $this->controller($repository);
+
+        $data = $this->data($controller->actionLlmTemplateSave());
+
+        $this->assertTrue($data['ok']);
+        $this->assertFalse($data['created']);
+        $this->assertTrue($data['reactivated']);
+        $this->assertSame('Сокращение', $data['title']);
+        $this->assertTrue($repository->all()[$code]['active']);
+        $this->assertSame(0, $repository->saves);
+        $this->assertSame(1, $repository->activations);
     }
 }

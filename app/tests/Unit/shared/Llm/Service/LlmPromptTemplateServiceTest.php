@@ -66,8 +66,8 @@ final class LlmPromptTemplateServiceTest extends Unit
 
         $this->assertSame(
             [
-                'anotherCode' => ['title' => 'Другой шаблон', 'text' => 'другой шаблон'],
-                $saved['code'] => ['title' => 'Сократи текст', 'text' => 'Сократи текст'],
+                'anotherCode' => ['title' => 'Другой шаблон', 'text' => 'другой шаблон', 'active' => true],
+                $saved['code'] => ['title' => 'Сократи текст', 'text' => 'Сократи текст', 'active' => true],
             ],
             $service->promptTemplates(),
         );
@@ -222,5 +222,63 @@ final class LlmPromptTemplateServiceTest extends Unit
         } catch (InvalidArgumentException) {
             $this->assertSame(0, $repository->updates);
         }
+    }
+
+    public function testASwitchedOffTemplateLeavesTheDialogListAndComesBackWhenSavedAgain(): void
+    {
+        $repository = new InMemoryLlmPromptTemplateRepository();
+        $service = $this->service($repository);
+        $saved = $service->savePromptTemplate('Сократи текст', 'Сокращение');
+
+        $this->assertTrue($service->setPromptTemplateActive($saved['code'], false));
+        $this->assertSame(1, $repository->activations);
+        $this->assertSame([], $service->promptTemplateTexts());
+        $this->assertTrue($service->hasPromptTemplate('Сократи текст'));
+        $this->assertFalse($service->promptTemplates()[$saved['code']]['active']);
+
+        $again = $service->savePromptTemplate('Сократи текст');
+
+        $this->assertFalse($again['created']);
+        $this->assertTrue($again['reactivated']);
+        $this->assertSame('Сокращение', $again['title']);
+        $this->assertSame(['Сократи текст'], $service->promptTemplateTexts());
+        $this->assertTrue($service->promptTemplates()[$saved['code']]['active']);
+        $this->assertSame(2, $repository->activations);
+    }
+
+    public function testASecondSaveOfAnActiveTemplateTouchesNoSwitch(): void
+    {
+        $repository = new InMemoryLlmPromptTemplateRepository();
+        $service = $this->service($repository);
+        $service->savePromptTemplate('Сократи текст');
+
+        $again = $service->savePromptTemplate('Сократи текст');
+
+        $this->assertFalse($again['created']);
+        $this->assertFalse($again['reactivated']);
+        $this->assertSame(0, $repository->activations);
+        $this->assertSame(1, $repository->saves);
+    }
+
+    public function testAToggleRefusesACodeOfAnotherShapeAndReportsAGoneTemplate(): void
+    {
+        $repository = new InMemoryLlmPromptTemplateRepository([
+            'anotherCode' => ['title' => 'Другой шаблон', 'text' => 'другой шаблон'],
+        ]);
+        $service = $this->service($repository);
+
+        try {
+            $service->setPromptTemplateActive('anotherCode', false);
+            $this->fail('Код другого вида должен отвергаться.');
+        } catch (InvalidArgumentException) {
+            $this->assertSame(0, $repository->activations);
+            $this->assertArrayNotHasKey('anotherCode', $repository->active);
+        }
+
+        $this->assertFalse($service->setPromptTemplateActive(
+            LlmPromptTemplateService::promptTemplateCode('Нет такого шаблона'),
+            false,
+        ));
+        $this->assertSame(1, $repository->activations);
     }
 }

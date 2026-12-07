@@ -211,6 +211,7 @@ $config = [
                 'llm-template-title' => 'site/llm-template-title',
                 'llm-template-update' => 'site/llm-template-update',
                 'llm-template-delete' => 'site/llm-template-delete',
+                'llm-template-toggle' => 'site/llm-template-toggle',
                 'forum-text-order-save' => 'site/forum-text-order-save',
                 'forum-viewed' => 'site/forum-viewed',
                 'forum-filter-save' => 'site/forum-filter-save',

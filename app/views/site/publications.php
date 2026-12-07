@@ -11255,10 +11255,15 @@ jQuery(document).ready(function () {
                         llmTemplateTexts.push(value);
                     }
                     state(true);
-                    llmSay(payload.created === false
-                        ? 'Этот текст уже сохранён как шаблон.'
-                        : 'Текст сохранён как шаблон промта'
+                    if (payload.reactivated === true) {
+                        llmSay('Шаблон снова активен'
                             + (payload.title ? ' «' + payload.title + '»' : '') + '.', 'ok');
+                    } else {
+                        llmSay(payload.created === false
+                            ? 'Этот текст уже сохранён как шаблон.'
+                            : 'Текст сохранён как шаблон промта'
+                                + (payload.title ? ' «' + payload.title + '»' : '') + '.', 'ok');
+                    }
                 }).catch(function (error) {
                     llmSay('Не удалось сохранить шаблон: '
                         + (error && error.message ? error.message : error), 'error');

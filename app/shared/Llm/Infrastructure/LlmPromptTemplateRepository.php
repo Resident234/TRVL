@@ -18,12 +18,12 @@ final class LlmPromptTemplateRepository implements LlmPromptTemplateRepositoryIn
     }
 
     /**
-     * @return array<string, array{title: string, text: string}>
+     * @return array<string, array{title: string, text: string, active: bool}>
      */
     public function all(): array
     {
         $rows = $this->db
-            ->createCommand('SELECT code, title, text FROM {{%llm_prompt_template}} ORDER BY code')
+            ->createCommand('SELECT code, title, text, is_active FROM {{%llm_prompt_template}} ORDER BY code')
             ->queryAll(PDO::FETCH_ASSOC);
 
         $templates = [];
@@ -31,6 +31,7 @@ final class LlmPromptTemplateRepository implements LlmPromptTemplateRepositoryIn
             $templates[(string)$row['code']] = [
                 'title' => (string)$row['title'],
                 'text' => (string)$row['text'],
+                'active' => (bool)$row['is_active'],
             ];
         }
 
@@ -41,10 +42,11 @@ final class LlmPromptTemplateRepository implements LlmPromptTemplateRepositoryIn
     {
         $this->db
             ->createCommand(
-                'INSERT INTO {{%llm_prompt_template}} (code, title, text, created_at, updated_at)'
-                . ' VALUES (:code, :title, :text, :now, :now)'
+                'INSERT INTO {{%llm_prompt_template}} (code, title, text, is_active, created_at, updated_at)'
+                . ' VALUES (:code, :title, :text, TRUE, :now, :now)'
                 . ' ON CONFLICT (code) DO UPDATE'
-                . ' SET title = EXCLUDED.title, text = EXCLUDED.text, updated_at = EXCLUDED.updated_at',
+                . ' SET title = EXCLUDED.title, text = EXCLUDED.text, is_active = TRUE,'
+                . ' updated_at = EXCLUDED.updated_at',
             )
             ->bindValues([
                 ':code' => $code,
@@ -78,6 +80,20 @@ final class LlmPromptTemplateRepository implements LlmPromptTemplateRepositoryIn
         return $this->db
             ->createCommand('DELETE FROM {{%llm_prompt_template}} WHERE code = :code')
             ->bindValue(':code', $code)
+            ->execute() > 0;
+    }
+
+    public function setActive(string $code, bool $active, string $now): bool
+    {
+        return $this->db
+            ->createCommand(
+                'UPDATE {{%llm_prompt_template}}'
+                . ' SET is_active = :active, updated_at = :now'
+                . ' WHERE code = :code',
+            )
+            ->bindValue(':code', $code)
+            ->bindValue(':active', $active, PDO::PARAM_BOOL)
+            ->bindValue(':now', $now)
             ->execute() > 0;
     }
 }

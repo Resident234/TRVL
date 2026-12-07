@@ -218,6 +218,7 @@ class SiteController extends Controller
                     'llm-template-title' => ['post'],
                     'llm-template-update' => ['post'],
                     'llm-template-delete' => ['post'],
+                    'llm-template-toggle' => ['post'],
                     'llm-style-status' => ['get'],
                     'llm-chat-history' => ['get'],
                 ],
@@ -3673,6 +3674,7 @@ class SiteController extends Controller
             'code' => $saved['code'],
             'title' => $saved['title'],
             'created' => $saved['created'],
+            'reactivated' => $saved['reactivated'],
         ]);
     }
 
@@ -3783,5 +3785,40 @@ class SiteController extends Controller
         }
 
         return $this->asJson(['ok' => true, 'deleted' => $deleted]);
+    }
+
+    /**
+     * Switches one template on or off from the board. Nothing is deleted and
+     * the title and the text stay as they are; a switched-off template simply
+     * stops counting as a kept line in the dialog until it is turned on again.
+     * A template that is already gone answers with an error rather than a
+     * state no row carries.
+     *
+     * @return Response
+     */
+    public function actionLlmTemplateToggle(): Response
+    {
+        if ($this->promptTemplates === null) {
+            return $this->asJson(['ok' => false, 'error' => 'Хранилище шаблонов недоступно.']);
+        }
+
+        $code = trim((string)$this->request->post('llmCode', ''));
+        if ($code === '') {
+            return $this->asJson(['ok' => false, 'error' => 'Шаблон не назван.']);
+        }
+
+        $active = (string)$this->request->post('llmActive', '') === '1';
+
+        try {
+            $changed = $this->promptTemplates->setPromptTemplateActive($code, $active);
+        } catch (InvalidArgumentException $e) {
+            return $this->asJson(['ok' => false, 'error' => $e->getMessage()]);
+        }
+
+        if (!$changed) {
+            return $this->asJson(['ok' => false, 'error' => 'Шаблон не найден.']);
+        }
+
+        return $this->asJson(['ok' => true, 'active' => $active]);
     }
 }

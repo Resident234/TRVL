@@ -20,7 +20,7 @@ final class LlmPromptsViewTest extends Unit
     private ?View $_view = null;
 
     /**
-     * @param array<string, array{title: string, text: string}> $templates
+     * @param array<string, array{title: string, text: string, active?: bool}> $templates
      */
     private function html(array $templates = []): string
     {
@@ -55,7 +55,7 @@ final class LlmPromptsViewTest extends Unit
     {
         $code = LlmPromptTemplateService::promptTemplateCode('Сократи текст');
         $html = $this->html([
-            $code => ['title' => 'Сократи текст', 'text' => 'Сократи текст'],
+            $code => ['title' => 'Сократи текст', 'text' => 'Сократи текст', 'active' => true],
         ]);
 
         $this->assertStringContainsString('data-bs-target="#llmTemplateDeleteModal"', $html);
@@ -70,7 +70,7 @@ final class LlmPromptsViewTest extends Unit
     {
         $code = LlmPromptTemplateService::promptTemplateCode('Сократи текст');
         $html = $this->html([
-            $code => ['title' => 'Сокращение', 'text' => 'Сократи текст'],
+            $code => ['title' => 'Сокращение', 'text' => 'Сократи текст', 'active' => true],
         ]);
 
         $this->assertStringContainsString('data-bs-target="#llmTemplateModal"', $html);
@@ -80,7 +80,35 @@ final class LlmPromptsViewTest extends Unit
         $this->assertStringContainsString('Редактировать шаблон', $html);
     }
 
-    public function testTheModalScriptKnowsAllFourAddresses(): void
+    public function testEveryTemplateWearsASwitchThatPaintsItsState(): void
+    {
+        $activeCode = LlmPromptTemplateService::promptTemplateCode('Сократи текст');
+        $offCode = LlmPromptTemplateService::promptTemplateCode('Перепиши короче');
+        $html = $this->html([
+            $activeCode => ['title' => 'Сокращение', 'text' => 'Сократи текст', 'active' => true],
+            $offCode => ['title' => 'Пересказ', 'text' => 'Перепиши короче', 'active' => false],
+        ]);
+
+        $this->assertStringContainsString('data-template-switch', $html);
+        $this->assertStringContainsString('id="llmTemplateActive-' . $activeCode . '"', $html);
+        $this->assertStringContainsString('id="llmTemplateActive-' . $offCode . '"', $html);
+        $this->assertStringContainsString('Активен', $html);
+        $this->assertStringContainsString('Неактивен', $html);
+        $this->assertStringContainsString('Выключенный шаблон остаётся на доске', $html);
+
+        $this->assertMatchesRegularExpression(
+            '/id="llmTemplateActive-' . preg_quote($activeCode, '/') . '"\s+data-template-code="'
+            . preg_quote($activeCode, '/') . '"\s+data-template-switch\s+checked>/',
+            $html,
+        );
+        $this->assertMatchesRegularExpression(
+            '/id="llmTemplateActive-' . preg_quote($offCode, '/') . '"\s+data-template-code="'
+            . preg_quote($offCode, '/') . '"\s+data-template-switch\s+>/',
+            $html,
+        );
+    }
+
+    public function testTheModalScriptKnowsEveryAddress(): void
     {
         $this->html();
 
@@ -90,5 +118,6 @@ final class LlmPromptsViewTest extends Unit
         $this->assertStringContainsString('llm-template-title', $scripts);
         $this->assertStringContainsString('llm-template-update', $scripts);
         $this->assertStringContainsString('llm-template-delete', $scripts);
+        $this->assertStringContainsString('llm-template-toggle', $scripts);
     }
 }

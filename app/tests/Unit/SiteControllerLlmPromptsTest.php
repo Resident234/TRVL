@@ -67,11 +67,11 @@ final class SiteControllerLlmPromptsTest extends Unit
     }
 
     /**
-     * @return array{settingsPrompts: array<int, array{code: string, label: string, hint: string, text: string}>, templates: array<string, array{title: string, text: string}>}
+     * @return array{settingsPrompts: array<int, array{code: string, label: string, hint: string, text: string}>, templates: array<string, array{title: string, text: string, active: bool}>}
      */
     private function data(SiteController $controller): array
     {
-        /** @var array{settingsPrompts: array<int, array{code: string, label: string, hint: string, text: string}>, templates: array<string, array{title: string, text: string}>} $data */
+        /** @var array{settingsPrompts: array<int, array{code: string, label: string, hint: string, text: string}>, templates: array<string, array{title: string, text: string, active: bool}>} $data */
         $data = (new ReflectionMethod(SiteController::class, 'llmPromptsData'))->invoke($controller);
 
         return $data;
@@ -101,7 +101,7 @@ final class SiteControllerLlmPromptsTest extends Unit
         ));
 
         $this->assertSame(
-            ['llmPromptTemplate_abc' => ['title' => 'Шаблон из диалога', 'text' => 'Шаблон из диалога']],
+            ['llmPromptTemplate_abc' => ['title' => 'Шаблон из диалога', 'text' => 'Шаблон из диалога', 'active' => true]],
             $data['templates'],
         );
     }

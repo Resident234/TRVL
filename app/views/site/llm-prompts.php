@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 /** @var yii\web\View $this */
 /** @var array<int, array{code: string, label: string, hint: string, text: string}> $settingsPrompts */
-/** @var array<string, array{title: string, text: string}> $templates */
+/** @var array<string, array{title: string, text: string, active: bool}> $templates */
 
 use app\shared\Llm\Service\LlmPromptTemplateService;
 use yii\helpers\Html;
@@ -19,10 +19,12 @@ $templateSaveUrl = Url::to(['site/llm-template-save']);
 $templateTitleUrl = Url::to(['site/llm-template-title']);
 $templateUpdateUrl = Url::to(['site/llm-template-update']);
 $templateDeleteUrl = Url::to(['site/llm-template-delete']);
+$templateToggleUrl = Url::to(['site/llm-template-toggle']);
 $templateSaveUrlJson = (string)json_encode($templateSaveUrl, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 $templateTitleUrlJson = (string)json_encode($templateTitleUrl, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 $templateUpdateUrlJson = (string)json_encode($templateUpdateUrl, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 $templateDeleteUrlJson = (string)json_encode($templateDeleteUrl, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+$templateToggleUrlJson = (string)json_encode($templateToggleUrl, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 ?>
 <!-- Row start -->
 <div class="row gx-4">
@@ -39,7 +41,8 @@ $templateDeleteUrlJson = (string)json_encode($templateDeleteUrl, JSON_UNESCAPED_
             <div class="card-body">
                 <div class="text-muted small mb-3">
                     Промты, которыми пользуется портал, и шаблоны, которые сохранил пользователь в диалоге с ИИ,
-                    лежат в разных местах и показаны здесь рядом.
+                    лежат в разных местах и показаны здесь рядом. Выключенный шаблон остаётся на доске, но диалог
+                    перестаёт считать его текст сохранённым, пока шаблон не включат снова.
                 </div>
 
                 <!-- Row start -->
@@ -97,10 +100,34 @@ $templateDeleteUrlJson = (string)json_encode($templateDeleteUrl, JSON_UNESCAPED_
                             </div>
                             <div class="card-body d-flex flex-column gap-3">
                                 <?php foreach ($templates as $code => $template): ?>
-                                    <div class="border rounded-3 p-3 h-100">
+                                    <?php $isActive = $template['active'] ?? true; ?>
+                                    <div class="border rounded-3 p-3 h-100<?= $isActive ? '' : ' bg-light' ?>"
+                                         data-template-card>
                                         <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
-                                            <h6 class="fw-bold mb-0"><?= Html::encode($template['title']) ?></h6>
-                                            <div class="d-flex align-items-center gap-1">
+                                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                                <h6 class="fw-bold mb-0"><?= Html::encode($template['title']) ?></h6>
+                                                <span class="badge rounded-pill <?= $isActive ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary' ?>"
+                                                      data-template-badge>
+                                                    <?= $isActive ? 'Активен' : 'Неактивен' ?>
+                                                </span>
+                                            </div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <div class="form-check form-switch mb-0"
+                                                     title="<?= $isActive
+                                                         ? 'Диалог считает этот текст сохранённым'
+                                                         : 'Диалог снова предложит сохранить этот текст' ?>">
+                                                    <input class="form-check-input"
+                                                           type="checkbox"
+                                                           role="switch"
+                                                           id="llmTemplateActive-<?= Html::encode($code) ?>"
+                                                           data-template-code="<?= Html::encode($code) ?>"
+                                                           data-template-switch
+                                                           <?= $isActive ? 'checked' : '' ?>>
+                                                    <label class="form-check-label small"
+                                                           for="llmTemplateActive-<?= Html::encode($code) ?>">
+                                                        Активен
+                                                    </label>
+                                                </div>
                                                 <button type="button"
                                                         class="btn btn-outline-success btn-sm"
                                                         data-bs-toggle="modal"
@@ -125,6 +152,9 @@ $templateDeleteUrlJson = (string)json_encode($templateDeleteUrl, JSON_UNESCAPED_
                                             </div>
                                         </div>
                                         <pre class="mb-0 small bg-light border rounded p-2" style="white-space: pre-wrap; word-break: break-word;"><?= Html::encode($template['text']) ?></pre>
+                                        <div class="alert alert-danger d-none small mt-2 mb-0"
+                                             role="alert"
+                                             data-template-error></div>
                                     </div>
                                 <?php endforeach ?>
                                 <?php if ($templates === []): ?>
@@ -239,6 +269,7 @@ $this->registerJs(<<<JS
     var titleUrl = {$templateTitleUrlJson};
     var updateUrl = {$templateUpdateUrlJson};
     var deleteUrl = {$templateDeleteUrlJson};
+    var toggleUrl = {$templateToggleUrlJson};
 
     var form = document.getElementById('llmTemplateForm');
     if (!form) {
@@ -402,6 +433,51 @@ $this->registerJs(<<<JS
             });
         });
     }
+
+    // A switch turns one template on or off without deleting it. The card
+    // paints its own state: the badge, the muted background and the hint of
+    // the switch all follow the answer of the server, so a failed request
+    // puts the switch back where it was instead of leaving a state the table
+    // does not carry.
+    Array.prototype.forEach.call(document.querySelectorAll('[data-template-switch]'), function (input) {
+        input.addEventListener('change', function () {
+            var card = input.closest('[data-template-card]');
+            var badge = card ? card.querySelector('[data-template-badge]') : null;
+            var errorBox = card ? card.querySelector('[data-template-error]') : null;
+            var code = input.getAttribute('data-template-code') || '';
+            var wanted = input.checked;
+
+            input.disabled = true;
+            if (errorBox) {
+                errorBox.textContent = '';
+                errorBox.classList.add('d-none');
+            }
+
+            post(toggleUrl, { llmCode: code, llmActive: wanted ? '1' : '0' }).then(function (payload) {
+                var active = payload.active === true;
+                input.checked = active;
+                input.title = active
+                    ? 'Диалог считает этот текст сохранённым'
+                    : 'Диалог снова предложит сохранить этот текст';
+                if (card) {
+                    card.classList.toggle('bg-light', !active);
+                }
+                if (badge) {
+                    badge.textContent = active ? 'Активен' : 'Неактивен';
+                    badge.className = 'badge rounded-pill '
+                        + (active ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary');
+                }
+            }).catch(function (failure) {
+                input.checked = !wanted;
+                if (errorBox) {
+                    errorBox.textContent = failure.message;
+                    errorBox.classList.remove('d-none');
+                }
+            }).finally(function () {
+                input.disabled = false;
+            });
+        });
+    });
 })();
 JS);
 ?>

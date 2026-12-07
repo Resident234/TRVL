@@ -16,6 +16,10 @@ use InvalidArgumentException;
  * The code is a digest of the text, so keeping the same words twice finds the
  * same row. The prefix is kept from the time templates were rows of the
  * settings table, so the migration could move them without changing a code.
+ *
+ * A template can be switched off without deleting it. It stays on the board
+ * with its title and text, but the dialog stops treating those words as
+ * already kept; keeping them again switches the row back on.
  */
 final class LlmPromptTemplateService
 {
@@ -50,9 +54,11 @@ final class LlmPromptTemplateService
     }
 
     /**
-     * The templates already saved, as code => title and text.
+     * The templates already saved, active and inactive alike, as code => title,
+     * text and whether the template is switched on. The board of prompts shows
+     * both, because a switched-off template is still the reader's text.
      *
-     * @return array<string, array{title: string, text: string}>
+     * @return array<string, array{title: string, text: string, active: bool}>
      */
     public function promptTemplates(): array
     {
@@ -60,17 +66,23 @@ final class LlmPromptTemplateService
     }
 
     /**
-     * The texts of the saved templates, for the dialog that only needs to know
-     * whether a line is already kept.
+     * The texts of the active templates, for the dialog that only needs to know
+     * whether a line is already kept. A switched-off template does not count:
+     * the reader can keep the same words again, which turns that row back on
+     * instead of writing a second one under the same code.
      *
      * @return string[]
      */
     public function promptTemplateTexts(): array
     {
-        return array_values(array_map(
-            static fn (array $template): string => $template['text'],
-            $this->repository->all(),
-        ));
+        $texts = [];
+        foreach ($this->repository->all() as $template) {
+            if ($template['active']) {
+                $texts[] = $template['text'];
+            }
+        }
+
+        return $texts;
     }
 
     public function hasPromptTemplate(string $text): bool
@@ -81,11 +93,13 @@ final class LlmPromptTemplateService
     /**
      * Stores the text of a dialog line as a prompt template if it is not
      * there yet. A repeat answers with the same code and writes nothing.
+     * A line whose template was switched off turns that row back on, because
+     * keeping the text again is the reader asking for it in the dialog.
      *
      * The title comes from the model; when it is missing or empty, the start of
      * the text stands in, so a template is never saved without a heading.
      *
-     * @return array{code: string, title: string, text: string, created: bool}
+     * @return array{code: string, title: string, text: string, created: bool, reactivated: bool}
      */
     public function savePromptTemplate(string $text, string $title = ''): array
     {
@@ -100,9 +114,14 @@ final class LlmPromptTemplateService
         $code = self::promptTemplateCode($normalized);
         $existing = $this->repository->all()[$code] ?? null;
         $created = $existing === null;
+        $reactivated = false;
+        $now = gmdate('Y-m-d H:i:s');
         if ($created) {
             $title = self::normalizeTitle($title, $normalized);
-            $this->repository->save($code, $title, $normalized, gmdate('Y-m-d H:i:s'));
+            $this->repository->save($code, $title, $normalized, $now);
+        } elseif (!$existing['active']) {
+            $this->repository->setActive($code, true, $now);
+            $reactivated = true;
         }
 
         return [
@@ -110,6 +129,7 @@ final class LlmPromptTemplateService
             'title' => $existing['title'] ?? $title,
             'text' => $normalized,
             'created' => $created,
+            'reactivated' => $reactivated,
         ];
     }
 
@@ -167,6 +187,21 @@ final class LlmPromptTemplateService
         }
 
         return $this->repository->delete($code);
+    }
+
+    /**
+     * Turns one saved template on or off without touching its title or text.
+     * A code of another shape is refused before it reaches the table, and a
+     * template already gone answers false, so the board does not paint a state
+     * that no row carries.
+     */
+    public function setPromptTemplateActive(string $code, bool $active): bool
+    {
+        if (!self::isPromptTemplateCode($code)) {
+            throw new InvalidArgumentException('Код шаблона неверен.');
+        }
+
+        return $this->repository->setActive($code, $active, gmdate('Y-m-d H:i:s'));
     }
 
     /**
