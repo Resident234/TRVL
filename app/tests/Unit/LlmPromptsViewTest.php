@@ -108,6 +108,25 @@ final class LlmPromptsViewTest extends Unit
         );
     }
 
+    public function testEveryTemplateWearsACopyButtonThatPrefillsTheAddForm(): void
+    {
+        $code = LlmPromptTemplateService::promptTemplateCode('Сократи текст');
+        $html = $this->html([
+            $code => ['title' => 'Сокращение', 'text' => 'Сократи текст', 'active' => true],
+        ]);
+
+        $this->assertSame(1, preg_match('/<button[^>]*data-template-copy[^>]*>/s', $html, $match));
+        $button = $match[0];
+        $this->assertStringContainsString('data-template-title="Сокращение"', $button);
+        $this->assertStringContainsString('data-template-text="Сократи текст"', $button);
+        $this->assertStringContainsString('Копировать шаблон', $button);
+        $this->assertStringNotContainsString('data-template-code', $button);
+
+        $scripts = (string)json_encode($this->_view?->js, JSON_UNESCAPED_UNICODE);
+        $this->assertStringContainsString('Копия шаблона', $scripts);
+        $this->assertStringContainsString('data-template-copy', $scripts);
+    }
+
     public function testTheModalScriptKnowsEveryAddress(): void
     {
         $this->html();

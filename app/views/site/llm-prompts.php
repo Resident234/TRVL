@@ -140,6 +140,17 @@ $templateToggleUrlJson = (string)json_encode($templateToggleUrl, JSON_UNESCAPED_
                                                     <i class="bi bi-pencil"></i>
                                                 </button>
                                                 <button type="button"
+                                                        class="btn btn-outline-primary btn-sm"
+                                                        data-bs-toggle="modal"
+                                                        data-bs-target="#llmTemplateModal"
+                                                        data-template-copy
+                                                        data-template-title="<?= Html::encode($template['title']) ?>"
+                                                        data-template-text="<?= Html::encode($template['text']) ?>"
+                                                        title="Копировать шаблон"
+                                                        aria-label="Копировать шаблон">
+                                                    <i class="bi bi-files"></i>
+                                                </button>
+                                                <button type="button"
                                                         class="btn btn-outline-danger btn-sm"
                                                         data-bs-toggle="modal"
                                                         data-bs-target="#llmTemplateDeleteModal"
@@ -284,6 +295,8 @@ $this->registerJs(<<<JS
     var modal = document.getElementById('llmTemplateModal');
     var modalLabel = document.getElementById('llmTemplateModalLabel');
     var editingCode = '';
+    var copying = false;
+    var copySourceText = '';
     var csrfParam = form.getAttribute('data-csrf-param');
     var csrfToken = form.getAttribute('data-csrf-token');
 
@@ -322,17 +335,25 @@ $this->registerJs(<<<JS
         });
     }
 
-    // The same modal adds a template and edits one: the button that opens it
-    // says which by carrying the code of the row. Without a code the form is
-    // empty, with one it holds the title and the text the reader is changing.
+    // The same modal adds a template, edits one and copies one. The button
+    // that opens it says which: a code means the row is being changed, the
+    // copy flag means a new row starts with the title and text of another,
+    // and no flag at all means an empty form for a new template.
     modal.addEventListener('show.bs.modal', function (event) {
         var trigger = event.relatedTarget;
         editingCode = trigger ? (trigger.getAttribute('data-template-code') || '') : '';
+        copying = trigger ? trigger.hasAttribute('data-template-copy') : false;
+        copySourceText = '';
 
         if (editingCode !== '') {
             titleInput.value = trigger.getAttribute('data-template-title') || '';
             textInput.value = trigger.getAttribute('data-template-text') || '';
             modalLabel.textContent = 'Редактирование шаблона';
+        } else if (copying) {
+            titleInput.value = trigger.getAttribute('data-template-title') || '';
+            textInput.value = trigger.getAttribute('data-template-text') || '';
+            copySourceText = textInput.value.trim();
+            modalLabel.textContent = 'Копия шаблона';
         } else {
             form.reset();
             modalLabel.textContent = 'Новый шаблон промта';
@@ -374,6 +395,16 @@ $this->registerJs(<<<JS
             return;
         }
 
+        // The code of a template is the digest of its text, so a copy has to
+        // carry different words. Sending the source text unchanged would only
+        // find that row again, so the form says so before the request instead
+        // of touching the row it was asked to copy.
+        if (copying && text === copySourceText) {
+            showError('Измените текст шаблона: у копии он должен отличаться от исходного.');
+            textInput.focus();
+            return;
+        }
+
         clearError();
         var original = submitButton.innerHTML;
         submitButton.disabled = true;
@@ -386,7 +417,28 @@ $this->registerJs(<<<JS
             url = updateUrl;
         }
 
-        post(url, fields).then(function () {
+        post(url, fields).then(function (payload) {
+            // A new template is named by the digest of its text, so the same
+            // words cannot stand in two rows. An unchanged save of a saved
+            // text writes no new row: outside the copy form that may mean a
+            // switched-off template came back, which the board shows on
+            // reload, but a copy must produce a row of its own.
+            if (editingCode === '') {
+                var accepted = payload.created === true;
+                if (!accepted && !copying && payload.reactivated === true) {
+                    accepted = true;
+                }
+
+                if (!accepted) {
+                    showError(copying
+                        ? 'Такой текст уже сохранён в другом шаблоне. Измените его, чтобы получить копию.'
+                        : 'Такой текст уже сохранён в шаблоне. Измените его или откройте шаблон для правки.');
+                    submitButton.disabled = false;
+                    submitButton.innerHTML = original;
+                    return;
+                }
+            }
+
             window.location.reload();
         }).catch(function (error) {
             showError(error.message);
