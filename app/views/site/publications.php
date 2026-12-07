@@ -2840,6 +2840,46 @@ CSS
     </div>
 </div>
 
+<!-- A copy is a new row, and its code is the digest of its words: the same text
+     cannot be saved twice. The modal opens the source with its title and text,
+     and the reader corrects the text before the save, right here in the panel. -->
+<div class="modal fade" id="publicationLlmTemplateCopyModal" tabindex="-1"
+     aria-labelledby="publicationLlmTemplateCopyLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title d-flex align-items-center"
+                    id="publicationLlmTemplateCopyLabel">
+                    <i class="bi bi-files me-2"></i>Копировать шаблон
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"
+                        aria-label="Закрыть"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-3">
+                    Копия шаблона <strong id="publicationLlmTemplateCopySource"></strong>
+                    станет отдельной строкой. Измените текст: с теми же словами копия
+                    не сохранится — код шаблона считается из текста.
+                </p>
+                <label class="form-label small" for="publicationLlmTemplateCopyTitle">Заголовок</label>
+                <input type="text" class="form-control mb-3" id="publicationLlmTemplateCopyTitle"
+                       maxlength="120" autocomplete="off" placeholder="Заголовок шаблона">
+                <label class="form-label small" for="publicationLlmTemplateCopyText">Текст</label>
+                <textarea class="form-control" rows="6" id="publicationLlmTemplateCopyText"
+                          placeholder="Текст шаблона"></textarea>
+                <div class="alert alert-danger d-none mb-0 mt-3"
+                     id="publicationLlmTemplateCopyError" role="alert"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Отмена</button>
+                <button type="button" class="btn btn-success" id="publicationLlmTemplateCopySave">
+                    <i class="bi bi-files me-1"></i>Сохранить копию
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Emoji panel: the rich popover of the ui-kit, moved to the body, where nothing
      can shadow the viewport it is placed against. Only its placement is ours; the
      card, its header and its arrow are the styles of `.popover`/`.popover-rich`. -->
@@ -11102,6 +11142,14 @@ jQuery(document).ready(function () {
         var llmTemplateDeleteTitle = document.getElementById('publicationLlmTemplateDeleteTitle');
         var llmTemplateDeleteError = document.getElementById('publicationLlmTemplateDeleteError');
         var llmTemplateDeleteConfirm = document.getElementById('publicationLlmTemplateDeleteConfirm');
+        // The modal of a copy starts from the words of a saved row and saves a
+        // row of its own; the text is the reader's to change before the save.
+        var llmTemplateCopyModalEl = document.getElementById('publicationLlmTemplateCopyModal');
+        var llmTemplateCopySource = document.getElementById('publicationLlmTemplateCopySource');
+        var llmTemplateCopyTitleField = document.getElementById('publicationLlmTemplateCopyTitle');
+        var llmTemplateCopyTextField = document.getElementById('publicationLlmTemplateCopyText');
+        var llmTemplateCopyError = document.getElementById('publicationLlmTemplateCopyError');
+        var llmTemplateCopySaveBtn = document.getElementById('publicationLlmTemplateCopySave');
         // The mode of the panel: one main block on the part under the caret, a
         // block of its own in every part, or one main block over all parts —
         // either with the split shown to the model or with each part asked apart.
@@ -11136,6 +11184,18 @@ jQuery(document).ready(function () {
         // one for a text that has not been saved yet.
         var llmTemplateEditing = null;
         var llmTemplateDeleteCode = '';
+        // A deletion started from a row of the history reports into that row's
+        // status line; the block keeps the one of the panel it stands in.
+        var llmTemplateDeleteSay = null;
+        // The words a copy started from: the modal refuses to save the same text
+        // again, because the code of the row is the digest of its text. The status
+        // line belongs to the row that opened the modal — the main panel or a part.
+        var llmTemplateCopySourceText = '';
+        var llmTemplateCopySay = null;
+        // The handles in the rows of the history: a save, a rename, a switch or
+        // a deletion rewrites the map of templates, and every handle on the
+        // screen has to follow it without a reload.
+        var llmTemplateRowButtons = [];
         var llmHistoryPart = -1;
         var llmHistoryGroupId = '';
         var llmHistoryToken = 0;
@@ -11403,6 +11463,40 @@ jQuery(document).ready(function () {
                 return llmTemplates[code] && llmTemplates[code].active;
             }).map(function (code) {
                 return llmTemplates[code].text;
+            });
+            llmTemplateRefreshRowButtons();
+        }
+
+        // The row of the templates that keeps these words, whether it is active
+        // or switched off, or null when the words are not a template yet. Two
+        // rows never hold the same text — the code is its digest — so the first
+        // match is the only one.
+        function llmTemplateOfText(text) {
+            var value = String(text).trim();
+            var codes = Object.keys(llmTemplates);
+
+            for (var i = 0; i < codes.length; i++) {
+                var row = llmTemplates[codes[i]];
+
+                if (row && String(row.text).trim() === value) {
+                    return { code: codes[i], row: row };
+                }
+            }
+
+            return null;
+        }
+
+        // Every handle in the history follows the map: a row whose words became
+        // a template grows the badge and the buttons, a row whose template was
+        // switched off changes the badge and the switch, and a row whose
+        // template was removed goes back to the lone save. Rows of an old
+        // history are dropped with their element.
+        function llmTemplateRefreshRowButtons() {
+            llmTemplateRowButtons = llmTemplateRowButtons.filter(function (row) {
+                return document.documentElement.contains(row.element);
+            });
+            llmTemplateRowButtons.forEach(function (row) {
+                row.refresh();
             });
         }
 
@@ -11778,14 +11872,22 @@ jQuery(document).ready(function () {
                 });
         }
 
-        function llmTemplateAskDelete() {
-            if (!llmTemplateEditing || llmTemplateEditing.code === '') {
+        // The bin is the same for the block and for a row of the history: it
+        // asks first and deletes on the second click. A row of the history
+        // hands in its own code, title and status line; the block relies on
+        // the row it is editing and on the title typed in its field.
+        function llmTemplateAskDelete(code, say, title) {
+            code = code || (llmTemplateEditing ? llmTemplateEditing.code : '');
+            if (code === '') {
                 return;
             }
 
-            llmTemplateDeleteCode = llmTemplateEditing.code;
+            llmTemplateDeleteCode = code;
+            llmTemplateDeleteSay = say || llmSay;
             if (llmTemplateDeleteTitle) {
-                var name = llmTemplateTitleField ? llmTemplateTitleField.value.trim() : '';
+                var name = title !== undefined
+                    ? title
+                    : (llmTemplateTitleField ? llmTemplateTitleField.value.trim() : '');
                 llmTemplateDeleteTitle.textContent = '«' + (name || 'Без заголовка') + '»';
             }
             if (llmTemplateDeleteError) {
@@ -11803,6 +11905,7 @@ jQuery(document).ready(function () {
             }
 
             var code = llmTemplateDeleteCode;
+            var status = llmTemplateDeleteSay || llmSay;
 
             if (llmTemplateDeleteConfirm) {
                 llmTemplateDeleteConfirm.disabled = true;
@@ -11816,12 +11919,13 @@ jQuery(document).ready(function () {
 
                 delete llmTemplates[code];
                 llmTemplateDeleteCode = '';
+                llmTemplateDeleteSay = null;
                 if (llmTemplateEditing && llmTemplateEditing.code === code) {
                     llmTemplateClose();
                 }
                 llmTemplateRefreshTexts();
                 llmTemplateSelectSync('');
-                llmSay('Шаблон удалён.', 'ok');
+                status('Шаблон удалён.', 'ok');
                 updateLlmControls();
                 if (llmTemplateDeleteModalEl && window.bootstrap) {
                     bootstrap.Modal.getOrCreateInstance(llmTemplateDeleteModalEl).hide();
@@ -11839,6 +11943,106 @@ jQuery(document).ready(function () {
                     llmTemplateDeleteConfirm.innerHTML = '<i class="bi bi-trash me-1"></i>Удалить';
                 }
             });
+        }
+
+        // A copy always starts from an active or a switched-off row: its words
+        // open in the modal, the title gets a suffix, and the reader changes
+        // the text before the save. The same words would find the same code.
+        function llmTemplateShowCopyError(message) {
+            if (!llmTemplateCopyError) {
+                return;
+            }
+            llmTemplateCopyError.textContent = message;
+            llmTemplateCopyError.classList.toggle('d-none', message === '');
+        }
+
+        function llmTemplateAskCopy(code, say) {
+            var row = code ? llmTemplates[code] : null;
+
+            if (!row) {
+                return;
+            }
+
+            llmTemplateCopySay = say || llmSay;
+            llmTemplateCopySourceText = String(row.text || '').trim();
+            if (llmTemplateCopySource) {
+                llmTemplateCopySource.textContent = '«' + (row.title || 'Без заголовка') + '»';
+            }
+            if (llmTemplateCopyTitleField) {
+                var sourceTitle = String(row.title || '').trim();
+                llmTemplateCopyTitleField.value = sourceTitle === ''
+                    ? ''
+                    : sourceTitle.slice(0, 110) + ' — копия';
+            }
+            if (llmTemplateCopyTextField) {
+                llmTemplateCopyTextField.value = row.text || '';
+            }
+            llmTemplateShowCopyError('');
+            if (llmTemplateCopyModalEl && window.bootstrap) {
+                bootstrap.Modal.getOrCreateInstance(llmTemplateCopyModalEl).show();
+            }
+        }
+
+        function llmTemplateDoCopy() {
+            if (!llmTemplateCopyTextField) {
+                return;
+            }
+
+            var text = llmTemplateCopyTextField.value.trim();
+            var title = llmTemplateCopyTitleField ? llmTemplateCopyTitleField.value.trim() : '';
+
+            if (text === '') {
+                llmTemplateShowCopyError('Напишите текст копии.');
+                llmTemplateCopyTextField.focus();
+
+                return;
+            }
+            if (text === llmTemplateCopySourceText) {
+                llmTemplateShowCopyError('Измените текст: с теми же словами копия не сохранится — код шаблона считается из текста.');
+                llmTemplateCopyTextField.focus();
+
+                return;
+            }
+
+            llmTemplateShowCopyError('');
+            if (llmTemplateCopySaveBtn) {
+                llmTemplateCopySaveBtn.disabled = true;
+                llmTemplateCopySaveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Сохраняю…';
+            }
+
+            postForJson(__LLM_TEMPLATE_SAVE_URL, { llmCommand: text, llmTitle: title })
+                .then(function (payload) {
+                    if (payload.ok !== true) {
+                        throw new Error(payload.error || 'Не удалось сохранить копию.');
+                    }
+                    // The service refuses neither a repeat nor a duplicate; it
+                    // just finds the row that already keeps those words. A copy
+                    // must be a new row, so the answer is checked here.
+                    if (payload.created !== true) {
+                        throw new Error('Такой текст уже сохранён в другом шаблоне. Измените его.');
+                    }
+
+                    llmTemplates[payload.code] = {
+                        title: payload.title || '',
+                        text: text,
+                        active: true,
+                    };
+                    llmTemplateRefreshTexts();
+                    llmTemplateSelectSync(llmTemplateSelect ? llmTemplateSelect.value : '');
+                    updateLlmControls();
+                    (llmTemplateCopySay || llmSay)('Копия шаблона сохранена'
+                        + (payload.title ? ' «' + payload.title + '»' : '') + '.', 'ok');
+                    if (llmTemplateCopyModalEl && window.bootstrap) {
+                        bootstrap.Modal.getOrCreateInstance(llmTemplateCopyModalEl).hide();
+                    }
+                }).catch(function (error) {
+                    llmTemplateShowCopyError(error && error.message ? error.message : String(error));
+                }).then(function () {
+                    if (llmTemplateCopySaveBtn) {
+                        llmTemplateCopySaveBtn.disabled = false;
+                        llmTemplateCopySaveBtn.innerHTML = '<i class="bi bi-files me-1"></i>Сохранить копию';
+                    }
+                });
         }
 
         function llmTemplateSuggestTitle() {
@@ -11994,39 +12198,202 @@ jQuery(document).ready(function () {
             });
         }
 
-        // A row of the dialog is the row of the ui-kit: the glyph of who spoke, the
-        // words under it, the line under those. They are written as words and never
-        // as markup, because an answer of the model is a text nobody vouched for, and
-        // a bracket that reached it has to stay a bracket on the screen.
         // A line the reader wrote can be kept among the prompts of the settings
-        // page. The code of the row is made from the text on the server, so two
-        // identical lines find one row; the page only greys out a line it knows
-        // and remembers a new one after the first save. The title is written by
-        // the model on the server and comes back in the answer of the save.
+        // page. Its code is made from the text on the server, so two identical
+        // lines find one row: while the words are not a template, the row offers
+        // the lone save; once they are, it wears the badge and the title of the
+        // template and the handles of that row — the block that edits it, the
+        // switch, a copy and the bin. A switched-off template still marks its
+        // row, and its switch turns it back on. The bin asks first; the copy
+        // opens a modal, because the same words would make the same code and no
+        // new row.
         function llmTemplateButton(text, say) {
             var value = String(text).trim();
-            var button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'btn btn-link btn-sm p-0 text-decoration-none';
+            var status = say || llmSay;
+            var wrap = document.createElement('div');
+            var badge = document.createElement('span');
+            var title = document.createElement('span');
+            var save = document.createElement('button');
+            var open = document.createElement('button');
+            var openIcon = document.createElement('i');
+            var toggle = document.createElement('button');
+            var toggleIcon = document.createElement('i');
+            var toggleWord = document.createElement('span');
+            var copy = document.createElement('button');
+            var copyIcon = document.createElement('i');
+            var bin = document.createElement('button');
+            var binIcon = document.createElement('i');
 
-            function state(saved) {
-                button.disabled = saved;
-                button.textContent = saved ? 'Сохранено как шаблон' : 'Сохранить как шаблон';
-                button.title = saved
-                    ? 'Этот текст уже есть среди шаблонов промтов'
-                    : 'Добавить текст в шаблоны промтов';
+            wrap.className = 'd-flex flex-wrap align-items-center gap-2';
+            badge.className = 'badge rounded-pill bg-success-subtle text-success d-none';
+            title.className = 'small fw-semibold d-none';
+
+            save.type = 'button';
+            save.className = 'btn btn-link btn-sm p-0 text-decoration-none';
+            save.title = 'Добавить текст в шаблоны промтов';
+
+            // The block that manages a template is fed by the row of the list
+            // and by the draft of the dialog; a row of the history may open the
+            // saved template there too, with its title, its text and its switch.
+            open.type = 'button';
+            open.className = 'btn btn-link btn-sm p-0 text-decoration-none';
+            open.title = 'Открыть шаблон в блоке управления: заголовок, текст, активность';
+            openIcon.className = 'bi bi-pencil-square me-1';
+            open.appendChild(openIcon);
+            open.appendChild(document.createTextNode('Открыть в блоке шаблона'));
+
+            toggle.type = 'button';
+            toggle.className = 'btn btn-link btn-sm p-0 text-decoration-none';
+            toggleIcon.className = 'bi me-1 bi-toggle-on';
+            toggleWord.textContent = 'Деактивировать';
+            toggle.appendChild(toggleIcon);
+            toggle.appendChild(toggleWord);
+
+            copy.type = 'button';
+            copy.className = 'btn btn-link btn-sm p-0 text-decoration-none';
+            copy.title = 'Новый шаблон из этих слов: текст копии надо изменить';
+            copyIcon.className = 'bi bi-files me-1';
+            copy.appendChild(copyIcon);
+            copy.appendChild(document.createTextNode('Копировать'));
+
+            bin.type = 'button';
+            bin.className = 'btn btn-link btn-sm p-0 text-decoration-none text-danger';
+            bin.title = 'Удалить шаблон, оставив реплику в истории';
+            binIcon.className = 'bi bi-trash me-1';
+            bin.appendChild(binIcon);
+            bin.appendChild(document.createTextNode('Удалить'));
+
+            function refresh() {
+                var saved = llmTemplateOfText(value);
+
+                badge.classList.toggle('d-none', !saved);
+                title.classList.toggle('d-none', !saved);
+                save.classList.toggle('d-none', !!saved);
+                open.classList.toggle('d-none', !saved);
+                toggle.classList.toggle('d-none', !saved);
+                copy.classList.toggle('d-none', !saved);
+                bin.classList.toggle('d-none', !saved);
+
+                if (!saved) {
+                    save.disabled = false;
+                    save.textContent = 'Сохранить как шаблон';
+
+                    return;
+                }
+
+                var active = saved.row.active !== false;
+
+                badge.className = 'badge rounded-pill '
+                    + (active
+                        ? 'bg-success-subtle text-success'
+                        : 'bg-secondary-subtle text-secondary');
+                badge.textContent = active ? 'Шаблон' : 'Шаблон выключен';
+                title.textContent = saved.row.title || '';
+                title.classList.toggle('d-none', title.textContent === '');
+                toggleIcon.className = 'bi me-1 ' + (active ? 'bi-toggle-on' : 'bi-toggle-off');
+                toggleWord.textContent = active ? 'Деактивировать' : 'Активировать';
+                toggle.title = active
+                    ? 'Выключить шаблон: диалог перестанет считать его текст сохранённым'
+                    : 'Снова включить шаблон';
+                toggle.className = 'btn btn-link btn-sm p-0 text-decoration-none'
+                    + (active ? '' : ' text-success');
             }
 
-            state(llmTemplateTexts.indexOf(value) !== -1);
-            button.addEventListener('click', function () {
-                llmSaveTemplateCommand(value, say || llmSay, function () {
-                    state(true);
+            save.addEventListener('click', function () {
+                llmSaveTemplateCommand(value, status, refresh);
+            });
+
+            open.addEventListener('click', function () {
+                var saved = llmTemplateOfText(value);
+
+                if (saved) {
+                    llmTemplateOpen({
+                        code: saved.code,
+                        title: saved.row.title || '',
+                        text: saved.row.text || '',
+                        active: saved.row.active !== false,
+                    });
+                }
+            });
+
+            toggle.addEventListener('click', function () {
+                var saved = llmTemplateOfText(value);
+
+                if (!saved) {
+                    return;
+                }
+
+                var wanted = saved.row.active === false;
+
+                toggle.disabled = true;
+                postForJson(__LLM_TEMPLATE_TOGGLE_URL, {
+                    llmCode: saved.code,
+                    llmActive: wanted ? '1' : '0',
+                }).then(function (payload) {
+                    if (payload.ok !== true) {
+                        throw new Error(payload.error || 'Не удалось переключить шаблон.');
+                    }
+
+                    var active = payload.active === true;
+
+                    llmTemplates[saved.code].active = active;
+                    // The block may be showing the same row: its switch follows
+                    // the one in the history without a reload.
+                    if (llmTemplateEditing && llmTemplateEditing.code === saved.code) {
+                        llmTemplateEditing.active = active;
+                        if (llmTemplateActiveField) {
+                            llmTemplateActiveField.checked = active;
+                        }
+                        llmTemplateSyncState();
+                    }
+                    llmTemplateRefreshTexts();
+                    llmTemplateSelectSync(llmTemplateSelect ? llmTemplateSelect.value : '');
+                    updateLlmControls();
+                    status(active
+                        ? 'Шаблон снова активен.'
+                        : 'Шаблон выключен: диалог больше не считает его текст сохранённым.', 'ok');
+                }).catch(function (error) {
+                    status('Не удалось переключить шаблон: '
+                        + (error && error.message ? error.message : error), 'error');
+                }).then(function () {
+                    toggle.disabled = false;
                 });
             });
 
-            return button;
+            copy.addEventListener('click', function () {
+                var saved = llmTemplateOfText(value);
+
+                if (saved) {
+                    llmTemplateAskCopy(saved.code, status);
+                }
+            });
+
+            bin.addEventListener('click', function () {
+                var saved = llmTemplateOfText(value);
+
+                if (saved) {
+                    llmTemplateAskDelete(saved.code, status, saved.row.title || '');
+                }
+            });
+
+            wrap.appendChild(badge);
+            wrap.appendChild(title);
+            wrap.appendChild(save);
+            wrap.appendChild(open);
+            wrap.appendChild(toggle);
+            wrap.appendChild(copy);
+            wrap.appendChild(bin);
+            refresh();
+            llmTemplateRowButtons.push({ element: wrap, refresh: refresh });
+
+            return wrap;
         }
 
+        // A row of the dialog is the row of the ui-kit: the glyph of who spoke,
+        // the words under it, the line under those. They are written as words
+        // and never as markup, because an answer of the model is a text nobody
+        // vouched for, and a bracket that reached it has to stay a bracket on
+        // the screen.
         function llmAddRow(role, words) {
             return llmAddRowInto(llmThreadsBox, role, words);
         }
@@ -13043,10 +13410,22 @@ jQuery(document).ready(function () {
             llmTemplateSaveBtn.addEventListener('click', llmTemplateSave);
         }
         if (llmTemplateDeleteBtn) {
-            llmTemplateDeleteBtn.addEventListener('click', llmTemplateAskDelete);
+            llmTemplateDeleteBtn.addEventListener('click', function () {
+                llmTemplateAskDelete();
+            });
         }
         if (llmTemplateDeleteConfirm) {
             llmTemplateDeleteConfirm.addEventListener('click', llmTemplateDoDelete);
+        }
+        if (llmTemplateCopySaveBtn) {
+            llmTemplateCopySaveBtn.addEventListener('click', llmTemplateDoCopy);
+        }
+        if (llmTemplateCopyModalEl) {
+            llmTemplateCopyModalEl.addEventListener('shown.bs.modal', function () {
+                if (llmTemplateCopyTextField) {
+                    llmTemplateCopyTextField.focus();
+                }
+            });
         }
         if (llmTemplateActiveField) {
             llmTemplateActiveField.addEventListener('change', llmTemplateToggleActive);

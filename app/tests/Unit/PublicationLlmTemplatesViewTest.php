@@ -119,6 +119,67 @@ final class PublicationLlmTemplatesViewTest extends Unit
         $this->assertStringContainsString('id="publicationLlmDoSaveBlock"', $source);
     }
 
+    public function testTheRowsOfTheHistoryOpenASavedTemplateInTheBlock(): void
+    {
+        $source = (string) file_get_contents(__DIR__ . '/../../views/site/publications.php');
+
+        // A row of the history finds the active template that keeps its words,
+        // shows the second handle only for such a row, and opens that row in the
+        // block with its title, its text and its switch.
+        $this->assertStringContainsString('function llmTemplateOfText(text)', $source);
+        $this->assertStringContainsString('function llmTemplateRefreshRowButtons()', $source);
+        $this->assertStringContainsString('llmTemplateRefreshRowButtons();', $source);
+        $this->assertStringContainsString('Открыть в блоке шаблона', $source);
+        $this->assertStringContainsString("open.classList.toggle('d-none', !saved);", $source);
+        $this->assertStringContainsString(
+            'llmTemplateRowButtons.push({ element: wrap, refresh: refresh });',
+            $source,
+        );
+        $this->assertStringContainsString('active: saved.row.active !== false,', $source);
+    }
+
+    public function testTheRowsOfTheHistoryMarkAndManageASavedTemplate(): void
+    {
+        $source = (string) file_get_contents(__DIR__ . '/../../views/site/publications.php');
+
+        // A row whose words are a template wears the badge and the title of that
+        // row and carries the switch, the copy and the bin; the bin asks first,
+        // and the copy opens a modal, because the same text would make the same
+        // code and no new row.
+        $this->assertStringContainsString('function llmTemplateOfText(text)', $source);
+        $this->assertStringContainsString('function llmTemplateRefreshRowButtons()', $source);
+        $this->assertStringContainsString('llmTemplateRefreshRowButtons();', $source);
+        $this->assertStringContainsString(
+            "badge.textContent = active ? 'Шаблон' : 'Шаблон выключен';",
+            $source,
+        );
+        $this->assertStringContainsString("save.textContent = 'Сохранить как шаблон';", $source);
+        $this->assertStringContainsString(
+            "toggleWord.textContent = active ? 'Деактивировать' : 'Активировать';",
+            $source,
+        );
+        $this->assertStringContainsString("document.createTextNode('Копировать')", $source);
+        $this->assertStringContainsString("document.createTextNode('Удалить')", $source);
+        $this->assertStringContainsString('llmTemplateAskCopy(saved.code, status);', $source);
+        $this->assertStringContainsString(
+            "llmTemplateAskDelete(saved.code, status, saved.row.title || '');",
+            $source,
+        );
+        $this->assertStringContainsString(
+            'llmTemplateRowButtons.push({ element: wrap, refresh: refresh });',
+            $source,
+        );
+
+        // The copy is saved in place: the modal carries the title and the text,
+        // and the page refuses to send the words it started from.
+        $this->assertStringContainsString('id="publicationLlmTemplateCopyModal"', $source);
+        $this->assertStringContainsString('id="publicationLlmTemplateCopyTitle"', $source);
+        $this->assertStringContainsString('id="publicationLlmTemplateCopyText"', $source);
+        $this->assertStringContainsString('id="publicationLlmTemplateCopySave"', $source);
+        $this->assertStringContainsString('text === llmTemplateCopySourceText', $source);
+        $this->assertStringContainsString("payload.created !== true", $source);
+    }
+
     public function testTheEditorLoadsTheSearchableFieldOfTheUiKit(): void
     {
         $asset = new \app\assets\PublicationEditorAsset();
