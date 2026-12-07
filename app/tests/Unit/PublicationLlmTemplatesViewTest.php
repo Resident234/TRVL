@@ -180,6 +180,35 @@ final class PublicationLlmTemplatesViewTest extends Unit
         $this->assertStringContainsString("payload.created !== true", $source);
     }
 
+    public function testThePickerStartsANewTemplateInTheHiddenBlock(): void
+    {
+        $picker = (string) file_get_contents(
+            __DIR__ . '/../../views/site/_publication_llm_template_picker.php',
+        );
+        $block = (string) file_get_contents(
+            __DIR__ . '/../../views/site/_publication_llm_template_box.php',
+        );
+        $source = (string) file_get_contents(__DIR__ . '/../../views/site/publications.php');
+
+        // The block is out of the page until it is asked for.
+        $this->assertStringContainsString('id="publicationLlmTemplateBox"', $block);
+        $this->assertStringContainsString('publication-llm-template-box d-none', $block);
+
+        // The list carries a button of its own for a new row, and that button
+        // opens the block with no code and no words, so the save starts a row
+        // instead of rewriting one.
+        $this->assertStringContainsString('id="publicationLlmTemplateNew"', $picker);
+        $this->assertStringContainsString('Добавить шаблон', $picker);
+        $this->assertStringContainsString(
+            "llmTemplateOpen({ code: '', title: '', text: '', active: true });",
+            $source,
+        );
+        $this->assertStringContainsString(
+            "llmTemplateNewBtn.addEventListener('click'",
+            $source,
+        );
+    }
+
     public function testTheEditorLoadsTheSearchableFieldOfTheUiKit(): void
     {
         $asset = new \app\assets\PublicationEditorAsset();

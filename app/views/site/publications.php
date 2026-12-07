@@ -11123,6 +11123,10 @@ jQuery(document).ready(function () {
         var llmTemplateToFieldBtn = document.getElementById('publicationLlmTemplateToField');
         var llmTemplateToBlockBtn = document.getElementById('publicationLlmTemplateToBlock');
         var llmTemplateSendNowBtn = document.getElementById('publicationLlmTemplateSendNow');
+        // The picker also offers a new template: the button opens the block
+        // empty, and the block stays hidden until it is pressed or until a row
+        // of a history or a draft of the field asks for it.
+        var llmTemplateNewBtn = document.getElementById('publicationLlmTemplateNew');
         var llmDoSendInput = document.getElementById('publicationLlmDoSend');
         var llmDoSaveInput = document.getElementById('publicationLlmDoSave');
         var llmDoSaveBlockInput = document.getElementById('publicationLlmDoSaveBlock');
@@ -13382,6 +13386,11 @@ jQuery(document).ready(function () {
         }
         if (llmTemplateToFieldBtn) {
             llmTemplateToFieldBtn.addEventListener('click', llmTemplatePutInField);
+        }
+        if (llmTemplateNewBtn) {
+            llmTemplateNewBtn.addEventListener('click', function () {
+                llmTemplateOpen({ code: '', title: '', text: '', active: true });
+            });
         }
         if (llmTemplateToBlockBtn) {
             llmTemplateToBlockBtn.addEventListener('click', function () {
