@@ -13,7 +13,7 @@ declare(strict_types=1);
  */
 
 ?>
-<div class="card publication-llm-template-box d-none mb-3"
+<div class="card publication-llm-template-box d-none mt-3 mb-0"
      id="publicationLlmTemplateBox">
     <div class="card-header d-flex align-items-center justify-content-between">
         <h5 class="card-title mb-0">
