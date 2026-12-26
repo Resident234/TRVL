@@ -115,6 +115,16 @@ final class LlmTextService
         ни одну ссылку нельзя убирать или заменять словами без сохранения URL.
         TEXT;
 
+    /**
+     * Appended to the style prompt only: the answer is plain text with marks in
+     * entities, so the rewriter must not wrap anything in HTML tags.
+     */
+    private const STYLE_HTML_RULE = <<<'TEXT'
+
+        Ответ выдавай без HTML-тегов: в поле "text" только обычный текст, без <a>,
+        <b>, <i> и любых других тегов. Ссылки записывай просто URL-адресом в тексте.
+        TEXT;
+
     public function __construct(
         private readonly LlmClientInterface $client,
         private readonly PublicationSettingsService $settings,
@@ -468,7 +478,7 @@ final class LlmTextService
         $block = "Разбор образца стиля «{$styleName}»:\n" . $portrait . "\n\n--- конец разбора ---\n\n";
 
         return $this->ask([
-            ['role' => 'system', 'content' => $prompt . self::STYLE_LINK_RULE . self::ANSWER_CONTRACT],
+            ['role' => 'system', 'content' => $prompt . self::STYLE_LINK_RULE . self::STYLE_HTML_RULE . self::ANSWER_CONTRACT],
             ['role' => 'user', 'content' => $block . $this->sourceBlock($text, $formattingJson)],
         ]);
     }
@@ -491,7 +501,7 @@ final class LlmTextService
         return $this->askParts([
             [
                 'role' => 'system',
-                'content' => $prompt . self::STYLE_LINK_RULE . $this->partsContract($count),
+                'content' => $prompt . self::STYLE_LINK_RULE . self::STYLE_HTML_RULE . $this->partsContract($count),
             ],
             ['role' => 'user', 'content' => $block . $this->partsBlock($parts)],
         ], $count);

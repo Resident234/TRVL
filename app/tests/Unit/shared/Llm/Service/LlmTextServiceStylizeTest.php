@@ -79,6 +79,11 @@ final class LlmTextServiceStylizeTest extends Unit
             $first[0]['content'],
             'Портрет стиля — проза, контракт ему не нужен.',
         );
+        $this->assertStringNotContainsString(
+            'без HTML-тегов',
+            $first[0]['content'],
+            'Запрет HTML-тегов относится к переписи текста, а не к разбору образца.',
+        );
     }
 
     public function testTheSampleRespectsTheCeilingOfTheSetting(): void
@@ -131,6 +136,16 @@ final class LlmTextServiceStylizeTest extends Unit
         $this->assertStringContainsString('Ты пишешь за автора «Ватник в Америке».', $system);
         $this->assertStringNotContainsString('{style}', $system);
         $this->assertStringContainsString(LlmTextService::ANSWER_CONTRACT, $system);
+        $this->assertStringContainsString(
+            'Ответ выдавай без HTML-тегов',
+            $system,
+            'Правило кода о запрете HTML-тегов дописывается к промту стилизации.',
+        );
+        $this->assertStringContainsString(
+            'Ссылки записывай просто URL-адресом в тексте',
+            $system,
+            'Ссылки в ответе идут обычным текстом, а не HTML-тегом и не сущностью.',
+        );
     }
 
     public function testTheSecondCallCarriesThePartAndItsMarks(): void

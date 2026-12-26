@@ -76,6 +76,8 @@ final class PublicationSettingsServiceLlmTest extends Unit
         $defaults = PublicationSettingsService::defaults();
 
         $this->assertStringContainsString('{style}', $defaults['llmPromptStyle']);
+        $this->assertStringContainsString('без HTML-тегов', $defaults['llmPromptStyle']);
+        $this->assertStringContainsString('просто URL-адресом', $defaults['llmPromptStyle']);
         $this->assertStringNotContainsString('{style}', $defaults['llmPromptSpelling']);
         $this->assertGreaterThanOrEqual(20, mb_strlen($defaults['llmPromptSpelling']));
         $this->assertGreaterThanOrEqual(20, mb_strlen($defaults['llmPromptStyle']));

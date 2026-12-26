@@ -137,6 +137,16 @@ final class LlmTextServicePartsTest extends Unit
         $this->assertStringContainsString('Разбор образца стиля «Ватник в Америке»', (string) $second[1]['content']);
         $this->assertStringContainsString('<parts count="2">', (string) $second[1]['content']);
         $this->assertStringContainsString('массив ровно из 2 элементов', (string) $second[0]['content']);
+        $this->assertStringContainsString(
+            'Ответ выдавай без HTML-тегов',
+            (string) $second[0]['content'],
+            'Запрет HTML-тегов дописывается и к стилизации всех частей одним запросом.',
+        );
+        $this->assertStringContainsString(
+            'Ссылки записывай просто URL-адресом в тексте',
+            (string) $second[0]['content'],
+            'Ссылки в ответе идут обычным текстом, а не HTML-тегом и не сущностью.',
+        );
     }
 
     public function testAPartCountThatDoesNotMatchIsRefused(): void
