@@ -34,6 +34,9 @@ final class ForumHttpClient implements ForumHttpClientInterface
 
     private const MAX_REDIRECTS = 5;
 
+    /** How many times one request may repeat the JavaScript challenge. */
+    private const CHALLENGE_ATTEMPTS = 3;
+
     private const LOGIN_MARKER = 'вы должны быть авторизованы';
 
     /** @var array<string, array<string, string>> host => cookie name => value */
@@ -126,13 +129,39 @@ final class ForumHttpClient implements ForumHttpClientInterface
     }
 
     /**
+     * Sends the request and resolves the forum's JavaScript challenge: a 418
+     * page names a cookie and a redirect address, the cookie is stored and the
+     * request is repeated at that address. The repeats are bounded so a
+     * misbehaving page cannot loop forever.
+     *
+     * @param array<string, string>|null $postFields
+     * @return array{0: int, 1: string, 2: string|false}
+     */
+    private function request(string $url, ?array $postFields = null): array
+    {
+        for ($attempt = 0; ; $attempt++) {
+            [$status, $statusText, $body] = $this->requestOnce($url, $postFields);
+            if ($status !== 418 || !is_string($body)) {
+                return [$status, $statusText, $body];
+            }
+            $challenge = ForumChallenge::parse($body, $url);
+            if ($challenge === null || $attempt >= self::CHALLENGE_ATTEMPTS) {
+                return [$status, $statusText, $body];
+            }
+            $this->keepCookie($url, $challenge->cookieName, $challenge->cookieValue);
+            $url = $challenge->location;
+            $postFields = null;
+        }
+    }
+
+    /**
      * Single HTTP request. Collects Set-Cookie headers into the cookie storage
      * of the host the request was made to.
      *
      * @param array<string, string>|null $postFields
      * @return array{0: int, 1: string, 2: string|false}
      */
-    private function request(string $url, ?array $postFields = null): array
+    private function requestOnce(string $url, ?array $postFields = null): array
     {
         $status = 0;
         $statusText = '';
@@ -149,6 +178,9 @@ final class ForumHttpClient implements ForumHttpClientInterface
             CURLOPT_TIMEOUT => $this->timeout,
             CURLOPT_USERAGENT => 'Mozilla/5.0 (compatible; TRVL-Parser/1.0)',
             CURLOPT_ACCEPT_ENCODING => '',
+            // After a challenge page the forum keeps the connection open, so
+            // cURL would wait for the timeout even though the body is complete.
+            CURLOPT_HTTPHEADER => ['Connection: close'],
             CURLOPT_HEADERFUNCTION => function ($ch, string $header) use (&$status, &$statusText, $url): int {
                 $length = strlen($header);
                 $trimmed = trim($header);

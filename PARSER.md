@@ -194,6 +194,8 @@
 
 Профили пользователей (и memberlist в целом) доступны только авторизованным. Учётные данные задаются в `.env` (`FORUM_LOGIN_USERNAME`, `FORUM_LOGIN_PASSWORD`), прокидываются в контейнеры `app`, `parser` и `telegram` через docker-compose. `ForumHttpClient` хранит сессию phpBB в собственной cookie-памяти (Set-Cookie собирается через header-function — cURL-файл jar ненадёжен под HTTP/2), при ответе «вы должны быть авторизованы» выполняет автоматический логин через `ucp.php?mode=login` (sid из формы логина) и повторяет запрос. Адрес входа берётся из `parser_config.login_url`, учётные данные — из окружения: адрес правится на странице настроек, секрет наружу не выходит. Куки `phpbb3_alft2_u` ≠ `1` подтверждают успешный вход. Без заданных учётных данных клиент работает как гость (остальные парсеры не затронуты).
 
+Перед обычной страницей форум может ответить HTTP 418 с JS-скриптом, который ставит cookie `BPC` и переадресует на тот же адрес с `&attempt=1`. `ForumHttpClient` разбирает этот ответ через `ForumChallenge::parse()`, сохраняет cookie в jar хоста и повторяет запрос по адресу из скрипта (не более трёх повторов); запросы идут с `Connection: close`, иначе после ответа 200 соединение остаётся открытым до таймаута.
+
 ## Настройки парсера
 
 Страница `/parser-settings` («Настройки парсера» в меню портала, `SiteController::actionParserSettings`, вид `app/views/site/parser-settings.php`) позволяет настраивать HTTP-поведение и диапазоны строк `parser_config`. Две карточки: «Запрос к форуму» — восемь общих поведенческих колонок, «Диапазоны источников» — `base_url`, `t_from`, `t_to` и активность каждой строки конфигурации.
@@ -247,7 +249,8 @@ app/
 │   │   ├── PostData.php
 │   │   └── MemberData.php
 │   ├── Infrastructure/
-│   │   ├── ForumHttpClient.php                # cURL-адаптер + phpBB-логин
+│   │   ├── ForumHttpClient.php                # cURL-адаптер + phpBB-логин + JS-челлендж 418
+│   │   ├── ForumChallenge.php                 # разбор cookie/location из ответа 418
 │   │   ├── ForumPageNotFoundException.php      # 404
 │   │   ├── ForumLoginRequiredException.php     # раздел для авторизованных
 │   │   ├── ForumRepository.php                 # SQL (PostgreSQL)
@@ -374,11 +377,11 @@ app/
 
 Команда: `yii member-parser/scan [--from=...] [--to=...] [--limit=N]`. Пример: `u=125072` (SergeiKa) — 1399 сообщений, 0 фото, регистрация 2011-12-24; диапазон 125070–125075 — 2 saved, 4 updated, 0 failed.
 
-Контейнер `parser` запускает пять сканеров форума и проход тегов по отдельным расписаниям. Резервные значения Compose приведены ниже; при отсутствии `.env` Compose использует `0 4 * * *` для сканера тем и разделов и `*/10 * * * *` для остальных задач. В `.env.example` перечислены только три из шести переменных (`PARSER_CRON_SCHEDULE`, `FORUM_SECTION_PARSER_CRON_SCHEDULE`, `TAG_PARSER_CRON_SCHEDULE`); `FORUM_POST_`, `GALLERY_` и `MEMBER_PARSER_CRON_SCHEDULE` задаются резервными значениями в `docker-compose.yml`. Любое значение можно изменить через `.env`:
+Контейнер `parser` запускает пять сканеров форума и проход тегов по отдельным расписаниям. Резервные значения Compose приведены ниже; при отсутствии `.env` Compose использует `0 4 * * *` для сканера тем и `*/10 * * * *` для сканера разделов и остальных задач. В `.env.example` перечислены только три из шести переменных (`PARSER_CRON_SCHEDULE`, `FORUM_SECTION_PARSER_CRON_SCHEDULE`, `TAG_PARSER_CRON_SCHEDULE`); `FORUM_POST_`, `GALLERY_` и `MEMBER_PARSER_CRON_SCHEDULE` задаются резервными значениями в `docker-compose.yml`. Любое значение можно изменить через `.env`:
 
 ```
 PARSER_CRON_SCHEDULE=*/10 * * * *                  # forum-parser/scan (темы)
-FORUM_SECTION_PARSER_CRON_SCHEDULE=0 4 * * *       # forum-section-parser/scan (разделы форума)
+FORUM_SECTION_PARSER_CRON_SCHEDULE=*/10 * * * *    # forum-section-parser/scan (разделы форума)
 FORUM_POST_PARSER_CRON_SCHEDULE=*/10 * * * *       # forum-post-parser/scan (посты)
 GALLERY_PARSER_CRON_SCHEDULE=*/10 * * * *          # gallery-parser/scan (альбомы)
 MEMBER_PARSER_CRON_SCHEDULE=*/10 * * * *           # member-parser/scan (профили)
@@ -453,7 +456,7 @@ SELECT max(id) FROM topic WHERE updated_at > now() - interval '2 minutes';
 
 ```
 PARSER_CRON_SCHEDULE=*/10 * * * *
-FORUM_SECTION_PARSER_CRON_SCHEDULE=0 4 * * *
+FORUM_SECTION_PARSER_CRON_SCHEDULE=*/10 * * * *
 FORUM_POST_PARSER_CRON_SCHEDULE=*/10 * * * *
 GALLERY_PARSER_CRON_SCHEDULE=*/10 * * * *
 MEMBER_PARSER_CRON_SCHEDULE=*/10 * * * *
