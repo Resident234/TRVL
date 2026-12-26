@@ -62,7 +62,7 @@ $templateToggleUrlJson = (string)json_encode($templateToggleUrl, JSON_UNESCAPED_
                             </div>
                             <div class="card-body d-flex flex-column gap-3">
                                 <?php foreach ($settingsPrompts as $prompt): ?>
-                                    <div class="border rounded-3 p-3 h-100">
+                                    <div class="border rounded-3 p-3">
                                         <h6 class="fw-bold mb-2"><?= Html::encode($prompt['label']) ?></h6>
                                         <?php if ($prompt['hint'] !== ''): ?>
                                             <div class="text-muted small mb-2"><?= Html::encode($prompt['hint']) ?></div>
@@ -101,7 +101,7 @@ $templateToggleUrlJson = (string)json_encode($templateToggleUrl, JSON_UNESCAPED_
                             <div class="card-body d-flex flex-column gap-3">
                                 <?php foreach ($templates as $code => $template): ?>
                                     <?php $isActive = $template['active'] ?? true; ?>
-                                    <div class="border rounded-3 p-3 h-100<?= $isActive ? '' : ' bg-light' ?>"
+                                    <div class="border rounded-3 p-3<?= $isActive ? '' : ' bg-light' ?>"
                                          data-template-card>
                                         <div class="d-flex align-items-start justify-content-between gap-2 mb-2">
                                             <div class="d-flex align-items-center gap-2 flex-wrap">
