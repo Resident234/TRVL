@@ -654,23 +654,31 @@ $this->registerCss(
     margin-bottom: 0;
 }
 
-/* The third green box, and the one that never stops drawing. The options of the number
-   stand inside the box of the controls of the split, and they are a functional the
-   reader counts apart from the cut itself: where the number of a part stands, what joins
-   it to the words, and the string that writes both. So the box says «these five rows are
-   one question», which the line above it does not say about them.
+/* The third green box, and the one that stands only while the text is split into parts.
+   The options of the number stand inside the box of the controls of the split, and they
+   are a functional the reader counts apart from the cut itself: where the number of a
+   part stands, what joins it to the words, and the string that writes both. So the box
+   says «these five rows are one question», which the line above it does not say about
+   them.
    It is drawn with the very tokens the two boxes above are drawn with, for the same
    reason the ui-kit card is quoted there: a green line retyped is a green line that can
    drift. Only the point of stopping is left out — the controls of the split give up their
    line where the group of parts already carries one, because a box in a box says nothing
-   a box has not said already. This box has no box of its own to be said by, so nothing
-   clears it, and the room under it is the room the form keeps between any two of its
-   blocks. */
+   a box has not said already. The box itself is hidden while the text is one part: there
+   is no number to write, and the reader asked the block not to stand in that state. The
+   hiding rule below is keyed to the same predicate that frames the group and brings in
+   the arrows, so a split, a merge, a rebuild or the cloning of a part shows and hides the
+   box along with the number of parts left behind, and the script of the page keeps no
+   class of its own to refresh. */
 .publication-numbering-controls {
     border: var(--bs-border-width) var(--bs-border-style) rgba(var(--bs-success-rgb), 1);
     padding: 1rem;
     border-radius: .8rem;
     margin-bottom: 1rem;
+}
+
+.publication-parts-group:not(:has(#publicationTextParts > .publication-text-block + .publication-merge-row + .publication-text-block)) .publication-numbering-controls {
+    display: none !important;
 }
 
 /* The heading is a functional of its own, and it is boxed the way the split is boxed:
@@ -1974,8 +1982,8 @@ CSS
                                     <?php /* The options of the number are one functional of their own, and the reader
                                             asked them boxed the way the split is boxed: the same green line, the same
                                             room, the same corners. The box of the controls of the split stops drawing
-                                            where the parts already draw one; this one has no box of its own to be said
-                                            by, so it draws always. */ ?>
+                                            where the parts already draw one; this box stands inside it while the text
+                                            is split into parts and is hidden while the text is one part. */ ?>
                                     <div class="publication-numbering-controls">
                                         <div class="form-check form-switch mb-3" data-bs-toggle="popover" data-bs-trigger="hover"
                                              data-bs-placement="top-start" data-bs-custom-class="popover-info"
