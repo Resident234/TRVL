@@ -43,13 +43,14 @@ final class TagParserController extends Controller
             return ExitCode::OK;
         }
         $this->stdout(sprintf(
-            "Processed: %d, tagged: %d, untagged: %d, tags created: %d, links created: %d, failed: %d\n",
+            "Processed: %d, tagged: %d, untagged: %d, tags created: %d, links created: %d, failed: %d, city failed: %d\n",
             $stats['processed'],
             $stats['tagged'],
             $stats['untagged'],
             $stats['tags_created'],
             $stats['links_created'],
             $stats['failed'],
+            $stats['city_failed'],
         ));
         return ExitCode::OK;
     }

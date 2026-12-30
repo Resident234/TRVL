@@ -193,11 +193,17 @@ $config = [
             },
             \app\shared\Forum\Contract\TagRepositoryInterface::class => static fn (): \app\shared\Forum\Infrastructure\TagRepository =>
                 new \app\shared\Forum\Infrastructure\TagRepository(\Yii::$app->getDb()),
+            \app\shared\Forum\Contract\CityTagExtractorInterface::class => static fn (): \app\shared\Llm\Service\LlmCityTagExtractor =>
+                new \app\shared\Llm\Service\LlmCityTagExtractor(
+                    \Yii::createObject(\app\shared\Llm\Contract\LlmClientInterface::class),
+                    \Yii::createObject(\app\shared\Settings\Service\PublicationSettingsService::class),
+                ),
             \app\shared\Forum\Service\ForumTagScanService::class => static fn (): \app\shared\Forum\Service\ForumTagScanService =>
                 new \app\shared\Forum\Service\ForumTagScanService(
                     \Yii::createObject(\app\shared\Forum\Contract\TagRepositoryInterface::class),
                     new \app\shared\Forum\Service\CountryTagExtractor(),
                     new \app\shared\Forum\Infrastructure\YiiPsrLoggerAdapter(\Yii::$app->getLog()->getLogger()),
+                    \Yii::createObject(\app\shared\Forum\Contract\CityTagExtractorInterface::class),
                 ),
             \app\shared\Forum\Service\ForumPostScanService::class => static function () use ($parserTunables): \app\shared\Forum\Service\ForumPostScanService {
                 $tunables = $parserTunables();

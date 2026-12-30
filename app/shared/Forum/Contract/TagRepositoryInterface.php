@@ -33,4 +33,17 @@ interface TagRepositoryInterface
      * @return array{tags_created: int, links_created: int}
      */
     public function saveForumTags(int $forumId, array $tagNames, string $now): array;
+
+    /**
+     * Cached LLM city tags keyed by forum id, with the title they were
+     * extracted from.
+     *
+     * @return array<int, array{title: string, cities: string[]}>
+     */
+    public function cityTagsByForum(): array;
+
+    /**
+     * @param string[] $cities canonical lower-case city tag names
+     */
+    public function saveCityTags(int $forumId, string $title, array $cities, string $now): void;
 }

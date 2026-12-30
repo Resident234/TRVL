@@ -9,78 +9,160 @@ use Codeception\Test\Unit;
 
 final class CountryTagExtractorTest extends Unit
 {
-    public function testExtractsCountryFromForumTitle(): void
+    public function testExtractsCountriesAndRussianCases(): void
     {
         $extractor = new CountryTagExtractor();
 
         $this->assertSame(
-            ['испания'],
-            $extractor->extract('ИСПАНИЯ форум — отдых, путешествия, города и пляжи Испании'),
-        );
-    }
-
-    public function testExtractsEveryCountryOfACombinedForum(): void
-    {
-        $extractor = new CountryTagExtractor();
-
-        $this->assertSame(
-            ['швеция', 'дания'],
-            $extractor->extract('ШВЕЦИЯ и ДАНИЯ — форум путешественников по странам Скандинавии'),
+            ['боливия', 'перу'],
+            $extractor->extract('Вопросы о Боливии, Перу'),
         );
         $this->assertSame(
-            ['сербия', 'северная македония', 'босния и герцеговина', 'косово'],
-            $extractor->extract('СЕРБИЯ МАКЕДОНИЯ БОСНИЯ и ГЕРЦЕГОВИНА, КОСОВО форум'),
+            ['бразилия', 'отели'],
+            $extractor->extract('Отели в Бразилии'),
         );
         $this->assertSame(
-            ['коста-рика', 'панама', 'никарагуа'],
+            ['куба', 'транспорт'],
+            $extractor->extract('Транспорт на Кубе'),
+        );
+        $this->assertSame(
+            ['костарика', 'панама', 'никарагуа'],
             $extractor->extract('Коста Рика, Панама, Никарагуа форум'),
         );
+        $this->assertSame(
+            ['сербия', 'севернаямакедония', 'боснияигерцеговина', 'косово'],
+            $extractor->extract('СЕРБИЯ МАКЕДОНИЯ БОСНИЯ и ГЕРЦЕГОВИНА, КОСОВО форум'),
+        );
     }
 
-    public function testFoldsAliasesAndCaseIntoOneTag(): void
+    public function testExtractsCountriesFromTheWholeTitle(): void
     {
         $extractor = new CountryTagExtractor();
 
         $this->assertSame(
-            ['беларусь'],
-            $extractor->extract('Белоруссия (Беларусь) форум от А до Я'),
-        );
-        $this->assertSame(
-            ['великобритания'],
-            $extractor->extract('АНГЛИЯ и ШОТЛАНДИЯ — форум путешественников'),
-        );
-        $this->assertSame(
-            ['доминиканская республика'],
-            $extractor->extract('ДОМИНИКАНА форум — путешествия, отдых и пляжи'),
-        );
-    }
-
-    public function testDoesNotTagRegions(): void
-    {
-        $extractor = new CountryTagExtractor();
-
-        $this->assertSame([], $extractor->extract('ЕВРОПА форум'));
-        $this->assertSame([], $extractor->extract('Западная и Центральная Африка форум — путешествия'));
-        $this->assertSame([], $extractor->extract('Общие вопросы о путешествиях — советы и подготовка'));
-    }
-
-    public function testReadsOnlyTheLabelBeforeTheDescription(): void
-    {
-        $extractor = new CountryTagExtractor();
-
-        $this->assertSame(
-            ['австралия'],
+            ['австралия', 'новаязеландия', 'япония'],
             $extractor->extract('АВСТРАЛИЯ форум — путешествия по Новой Зеландии и Японии'),
         );
     }
 
-    public function testDoesNotRepeatTheSameTag(): void
+    public function testNormalisesCountryTagsToSingleWords(): void
+    {
+        $extractor = new CountryTagExtractor();
+
+        $this->assertSame(['севернаямакедония'], $extractor->extract('Северная Македония'));
+        $this->assertSame(['костарика'], $extractor->extract('Коста-Рика'));
+        $this->assertSame(['шриланка'], $extractor->extract('Шри-Ланка'));
+    }
+
+    public function testAppliesPrefixRules(): void
     {
         $extractor = new CountryTagExtractor();
 
         $this->assertSame(
-            ['испания'],
-            $extractor->extract('ИСПАНИЯ форум — отдых в Испании, города и пляжи Испании'),
+            ['австрия', 'виза'],
+            $extractor->extract('Виза в Австрию самостоятельно'),
+        );
+        $this->assertSame(
+            ['австрия', 'какпопасть'],
+            $extractor->extract('Как сейчас попасть в Австрию'),
+        );
+        $this->assertSame(
+            ['мексика', 'маршруты', 'локации', 'чтопосмотреть'],
+            $extractor->extract('Что посмотреть в Мексике — маршруты путешествий'),
+        );
+        $this->assertSame(
+            ['австрия', 'транспорт', 'аренда'],
+            $extractor->extract('Транспорт в Австрии и аренда авто'),
+        );
+    }
+
+    public function testAppliesWordRules(): void
+    {
+        $extractor = new CountryTagExtractor();
+
+        $this->assertSame(
+            ['греция', 'погода'],
+            $extractor->extract('Погода в Греции по месяцам — когда лучше ехать'),
+        );
+        $this->assertSame(
+            ['куба', 'безопасность'],
+            $extractor->extract('Вопросы безопасности на Кубе. Черный список'),
+        );
+        $this->assertSame(
+            ['вьетнам', 'деньги', 'банки'],
+            $extractor->extract('Деньги и банковские карты во Вьетнаме'),
+        );
+    }
+
+    public function testAppliesAttractionAndSkiRules(): void
+    {
+        $extractor = new CountryTagExtractor();
+
+        $this->assertSame(
+            ['испания', 'чтопосмотреть', 'локации'],
+            $extractor->extract('Достопримечательности Испании — что посмотреть и куда поехать'),
+        );
+        $this->assertSame(
+            ['австрия', 'горнолыжныекурорты', 'лыжи', 'лыжинеедут', 'упалвсугроб', 'цены'],
+            $extractor->extract('Горнолыжные курорты Австрии — где кататься и цены'),
+        );
+    }
+
+    public function testAppliesPlaceAndThemeRules(): void
+    {
+        $extractor = new CountryTagExtractor();
+
+        $this->assertSame(
+            ['таиланд', 'отели', 'жилье', 'аренда'],
+            $extractor->extract('Отели и жильё в Таиланде — отзывы, аренда и бронирование'),
+        );
+        $this->assertSame(
+            ['филиппины', 'острова', 'пляжи', 'курорты', 'чтопосмотреть', 'локации'],
+            $extractor->extract('Острова Филиппин — лучшие пляжи, курорты и достопримечательности'),
+        );
+        $this->assertSame(
+            ['великобритания', 'маршруты', 'англия', 'шотландия', 'уэльс', 'чтопосмотреть'],
+            $extractor->extract('Маршруты по Великобритании — что посмотреть в Англии, Шотландии и Уэльсе'),
+        );
+    }
+
+    public function testDoesNotTagUnknownWords(): void
+    {
+        $extractor = new CountryTagExtractor();
+
+        $this->assertSame([], $extractor->extract('Маршрутизация туристических потоков'));
+        $this->assertSame([], $extractor->extract('Погодите с выводами о поездке'));
+    }
+
+    public function testAppliesManualTitleAndIdOverrides(): void
+    {
+        $extractor = new CountryTagExtractor();
+
+        $this->assertSame(
+            ['СНГ', 'нетворкинг'],
+            $extractor->extract('Поиск попутчиков в путешествие по СНГ'),
+        );
+        $this->assertSame(
+            ['китай', 'виза', 'транзит', 'въезд', 'документы'],
+            $extractor->extract(
+                'Виза в Китай и транзит через Китай — оформление, документы, безвиз',
+                249,
+            ),
+        );
+        $this->assertSame(
+            ['китай', 'виза', 'документы', 'безвиз'],
+            $extractor->extract(
+                'Виза в Китай и транзит через Китай — оформление, документы, безвиз',
+                1369,
+            ),
+        );
+        $this->assertSame(
+            ['горнолыжныекурорты', 'нетворкинг'],
+            $extractor->extract('Поиск компании попутчиков кататься в горы', 1046),
+        );
+        $this->assertSame(
+            ['горы', 'нетворкинг'],
+            $extractor->extract('Поиск компании попутчиков кататься в горы', 1383),
         );
     }
 }

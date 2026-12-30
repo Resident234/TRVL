@@ -149,4 +149,46 @@ final class TagRepository implements TagRepositoryInterface
 
         return ['tags_created' => $tagsCreated, 'links_created' => $linksCreated];
     }
+
+    /**
+     * @return array<int, array{title: string, cities: string[]}>
+     */
+    public function cityTagsByForum(): array
+    {
+        $rows = $this->db
+            ->createCommand('SELECT forum_id, source_title, cities FROM {{%forum_city_tag}}')
+            ->queryAll(PDO::FETCH_ASSOC);
+
+        $map = [];
+        foreach ($rows as $row) {
+            $cities = json_decode((string) $row['cities'], true);
+            if (!is_array($cities)) {
+                $cities = [];
+            }
+            $map[(int) $row['forum_id']] = [
+                'title' => (string) $row['source_title'],
+                'cities' => array_values(array_filter($cities, 'is_string')),
+            ];
+        }
+
+        return $map;
+    }
+
+    public function saveCityTags(int $forumId, string $title, array $cities, string $now): void
+    {
+        $this->db
+            ->createCommand(
+                'INSERT INTO {{%forum_city_tag}} (forum_id, source_title, cities, created_at, updated_at)'
+                . ' VALUES (:forum_id, :title, CAST(:cities AS jsonb), :now, :now)'
+                . ' ON CONFLICT (forum_id) DO UPDATE SET'
+                . ' source_title = EXCLUDED.source_title, cities = EXCLUDED.cities, updated_at = EXCLUDED.updated_at',
+            )
+            ->bindValues([
+                ':forum_id' => $forumId,
+                ':title' => $title,
+                ':cities' => (string) json_encode(array_values($cities), JSON_UNESCAPED_UNICODE),
+                ':now' => $now,
+            ])
+            ->execute();
+    }
 }

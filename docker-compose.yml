@@ -11,6 +11,8 @@ services:
       # The catalog of text styles the settings page lists: it lives beside the
       # application instead of inside it, and the page only reads it.
       - ./styles:/var/www/styles:ro
+      # The tag reference checked by the title-tag unit test.
+      - ./FORUM_TITLE_TAGS.md:/var/www/FORUM_TITLE_TAGS.md:ro
       - composer-cache:/tmp/composer-cache
     environment:
       COMPOSER_CACHE_DIR: /tmp/composer-cache
