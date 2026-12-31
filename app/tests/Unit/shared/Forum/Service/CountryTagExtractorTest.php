@@ -124,6 +124,21 @@ final class CountryTagExtractorTest extends Unit
             ['великобритания', 'маршруты', 'англия', 'шотландия', 'уэльс', 'чтопосмотреть'],
             $extractor->extract('Маршруты по Великобритании — что посмотреть в Англии, Шотландии и Уэльсе'),
         );
+        $this->assertSame(
+            ['нетворкинг', 'горы'],
+            $extractor->extract('Поиск компании попутчиков кататься в горы'),
+        );
+        $this->assertSame(
+            ['китай', 'виза', 'документы', 'безвиз', 'транзит'],
+            $extractor->extract('Виза в Китай и транзит через Китай — оформление, документы, безвиз'),
+        );
+        $this->assertSame(
+            ['южнаяамерика', 'виза', 'въезд'],
+            $extractor->extract('Визы в Южную Америку и пересечение границ'),
+        );
+        $this->assertSame(['въезд'], $extractor->extract('Граница'));
+        $this->assertSame(['въезд'], $extractor->extract('Пересечение границы'));
+        $this->assertSame(['свадьба'], $extractor->extract('Свадьба за границей'));
     }
 
     public function testDoesNotTagUnknownWords(): void
@@ -139,8 +154,12 @@ final class CountryTagExtractorTest extends Unit
         $extractor = new CountryTagExtractor();
 
         $this->assertSame(
-            ['СНГ', 'нетворкинг'],
+            ['снг', 'нетворкинг'],
             $extractor->extract('Поиск попутчиков в путешествие по СНГ'),
+        );
+        $this->assertSame(
+            ['ссылки'],
+            $extractor->extract('Полезные ссылки'),
         );
         $this->assertSame(
             ['китай', 'виза', 'транзит', 'въезд', 'документы'],
@@ -148,21 +167,6 @@ final class CountryTagExtractorTest extends Unit
                 'Виза в Китай и транзит через Китай — оформление, документы, безвиз',
                 249,
             ),
-        );
-        $this->assertSame(
-            ['китай', 'виза', 'документы', 'безвиз'],
-            $extractor->extract(
-                'Виза в Китай и транзит через Китай — оформление, документы, безвиз',
-                1369,
-            ),
-        );
-        $this->assertSame(
-            ['горнолыжныекурорты', 'нетворкинг'],
-            $extractor->extract('Поиск компании попутчиков кататься в горы', 1046),
-        );
-        $this->assertSame(
-            ['горы', 'нетворкинг'],
-            $extractor->extract('Поиск компании попутчиков кататься в горы', 1383),
         );
     }
 }
