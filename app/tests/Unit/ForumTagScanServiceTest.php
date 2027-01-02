@@ -86,7 +86,7 @@ final class ForumTagScanServiceTest extends Unit
         $stats = $this->createService()->run();
 
         $this->assertSame(
-            [[158, ['испания', 'пляжи', 'города']], [826, ['европа']]],
+            [[158, ['испания', 'пляжи']], [826, ['европа']]],
             $calls,
         );
         $this->assertSame(2, $stats['processed']);

@@ -174,7 +174,14 @@ final class CountryTagExtractor
     {
         $override = $this->overrideFor($title, $forumId);
         if ($override !== null) {
-            return $override;
+            if (in_array('арендаавто', $override, true)) {
+                $override = array_values(array_diff($override, ['аренда', 'жилье']));
+            }
+            if (in_array('аренда', $override, true) && !in_array('жилье', $override, true)) {
+                $override[] = 'жилье';
+            }
+
+            return array_values($override);
         }
 
         $tags = [];
@@ -292,6 +299,13 @@ final class CountryTagExtractor
                 }
                 $tags[$tag] = true;
             }
+        }
+
+        if (isset($tags['арендаавто'])) {
+            unset($tags['аренда'], $tags['жилье']);
+        }
+        if (isset($tags['аренда'])) {
+            $tags['жилье'] = true;
         }
 
         return array_keys($tags);

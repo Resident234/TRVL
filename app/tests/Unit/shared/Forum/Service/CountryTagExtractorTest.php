@@ -59,8 +59,12 @@ final class CountryTagExtractorTest extends Unit
         $extractor = new CountryTagExtractor();
 
         $this->assertSame(
-            ['австрия', 'виза'],
+            ['австрия', 'виза', 'въезд', 'маршруты'],
             $extractor->extract('Виза в Австрию самостоятельно'),
+        );
+        $this->assertSame(
+            ['франция', 'виза', 'въезд', 'маршруты'],
+            $extractor->extract('Виза во Францию самостоятельно'),
         );
         $this->assertSame(
             ['австрия', 'какпопасть'],
@@ -71,8 +75,55 @@ final class CountryTagExtractorTest extends Unit
             $extractor->extract('Что посмотреть в Мексике — маршруты путешествий'),
         );
         $this->assertSame(
-            ['австрия', 'транспорт', 'аренда'],
+            ['австрия', 'транспорт', 'арендаавто'],
             $extractor->extract('Транспорт в Австрии и аренда авто'),
+        );
+        $this->assertSame(
+            ['арендаавто'],
+            $extractor->extract('Прокат автомобиля'),
+        );
+    }
+
+    public function testAppliesRentalRules(): void
+    {
+        $extractor = new CountryTagExtractor();
+
+        $this->assertSame(
+            ['арендаавто'],
+            $extractor->extract('Аренда автомобиля'),
+        );
+        $this->assertSame(
+            ['аренда', 'жилье'],
+            $extractor->extract('Аренда квартир'),
+        );
+        $this->assertSame(
+            ['таиланд', 'отели', 'жилье', 'аренда'],
+            $extractor->extract('Отели и жильё в Таиланде — отзывы, аренда и бронирование'),
+        );
+        $this->assertSame(
+            ['отели', 'арендаавто'],
+            $extractor->extract('Отели и аренда авто'),
+        );
+        $this->assertSame(
+            ['монголия', 'транспорт', 'арендаавто', 'какпопасть', 'въезд'],
+            $extractor->extract('Транспорт в Монголии: дороги, граница и аренда автомобиля'),
+        );
+    }
+
+    public function testAppliesBorderRules(): void
+    {
+        $extractor = new CountryTagExtractor();
+
+        $this->assertSame(['какпопасть', 'въезд'], $extractor->extract('Граница'));
+        $this->assertSame(['какпопасть', 'въезд'], $extractor->extract('Пересечение границы'));
+        $this->assertSame(
+            ['южнаяамерика', 'виза', 'какпопасть', 'въезд'],
+            $extractor->extract('Визы в Южную Америку и пересечение границ'),
+        );
+        $this->assertSame(['свадьба'], $extractor->extract('Свадьба за границей'));
+        $this->assertSame(
+            ['животные', 'границы', 'какпопасть', 'въезд'],
+            $extractor->extract('Выезд за границу с домашними животными'),
         );
     }
 
@@ -85,7 +136,7 @@ final class CountryTagExtractorTest extends Unit
             $extractor->extract('Погода в Греции по месяцам — когда лучше ехать'),
         );
         $this->assertSame(
-            ['куба', 'безопасность'],
+            ['куба', 'безопасность', 'черныйсписок'],
             $extractor->extract('Вопросы безопасности на Кубе. Черный список'),
         );
         $this->assertSame(
@@ -117,7 +168,7 @@ final class CountryTagExtractorTest extends Unit
             $extractor->extract('Отели и жильё в Таиланде — отзывы, аренда и бронирование'),
         );
         $this->assertSame(
-            ['филиппины', 'острова', 'пляжи', 'курорты', 'чтопосмотреть', 'локации'],
+            ['филиппины', 'пляжи', 'чтопосмотреть', 'локации', 'курорты', 'острова'],
             $extractor->extract('Острова Филиппин — лучшие пляжи, курорты и достопримечательности'),
         );
         $this->assertSame(
@@ -129,15 +180,128 @@ final class CountryTagExtractorTest extends Unit
             $extractor->extract('Поиск компании попутчиков кататься в горы'),
         );
         $this->assertSame(
-            ['китай', 'виза', 'документы', 'безвиз', 'транзит'],
+            ['китай', 'виза', 'документы', 'безвиз', 'транзит', 'въезд'],
             $extractor->extract('Виза в Китай и транзит через Китай — оформление, документы, безвиз'),
         );
         $this->assertSame(
-            ['южнаяамерика', 'виза', 'въезд'],
+            ['мексика', 'виза', 'въезд'],
+            $extractor->extract('Виза в Мексику и таможенные правила'),
+        );
+        $this->assertSame(
+            ['канада', 'виза', 'въезд'],
+            $extractor->extract('Подсказки: виза в Канаду'),
+        );
+        $this->assertSame(
+            ['gps', 'техника'],
+            $extractor->extract('GPS-навигаторы и навигационные карты'),
+        );
+        $this->assertSame(['gps'], $extractor->extract('GPS'));
+        $this->assertSame(['техника'], $extractor->extract('Навигационные карты'));
+        $this->assertSame(
+            ['фото', 'техника'],
+            $extractor->extract('Фотография. Творческие и технические вопросы'),
+        );
+        $this->assertSame(
+            ['черногория', 'пляжи', 'экскурсии', 'локации'],
+            $extractor->extract('Экскурсии, пляжи, выбор места в Черногории'),
+        );
+        $this->assertSame(['локации'], $extractor->extract('Выбор места для отдыха'));
+        $this->assertSame(['локации'], $extractor->extract('Куда поехать'));
+        $this->assertSame(
+            ['египет', 'локации', 'новости'],
+            $extractor->extract('Туризм в Египте — куда поехать отдыхать, новости и советы'),
+        );
+        $this->assertSame(
+            ['крым', 'пляжи'],
+            $extractor->extract('КРЫМ форум — отдых, пляжи и советы туристов'),
+        );
+        $this->assertSame(
+            ['медицина'],
+            $extractor->extract('Отзывы о санаториях и пансионатах: лечение и отдых'),
+        );
+        $this->assertSame(
+            ['филиппины', 'маршруты', 'локации'],
+            $extractor->extract('Первый раз на Филиппины: куда поехать'),
+        );
+        $this->assertSame(
+            ['армения', 'маршруты', 'чтопосмотреть', 'локации'],
+            $extractor->extract('Маршруты по Армении: что посмотреть и куда поехать'),
+        );
+        $this->assertSame(['острова'], $extractor->extract('Острова'));
+        $this->assertSame(['острова'], $extractor->extract('На островах'));
+        $this->assertSame(
+            ['китай', 'хайнань', 'пляжи', 'отели', 'острова'],
+            $extractor->extract('Хайнань и острова Китая — отдых, пляжи, отели и советы путешественников'),
+        );
+        $this->assertSame(
+            [],
+            $extractor->extract('Общие вопросы о путешествиях — советы, подготовка, обсуждения'),
+        );
+        $this->assertSame(
+            ['узбекистан', 'виза', 'какпопасть'],
+            $extractor->extract('Узбекистан: общие вопросы и базовая информация для поездки'),
+        );
+        $this->assertSame(
+            ['виза', 'какпопасть'],
+            $extractor->extract('Базовая информация для поездки'),
+        );
+        $this->assertSame(
+            ['снаряжение', 'обувь', 'одежда'],
+            $extractor->extract('Туристическое снаряжение. Обувь. Одежда'),
+        );
+        $this->assertSame(['снаряжение'], $extractor->extract('Снаряжение'));
+        $this->assertSame(['обувь'], $extractor->extract('Обувь'));
+        $this->assertSame(['одежда'], $extractor->extract('Одежда'));
+        $this->assertSame(['учеба', 'образование'], $extractor->extract('Образование'));
+        $this->assertSame(
+            ['язык', 'учеба', 'образование'],
+            $extractor->extract('Учёба за границей — языковые школы, университеты, образование'),
+        );
+        $this->assertSame(
+            ['россия', 'маршруты'],
+            $extractor->extract('Туры выходного дня по России — короткие поездки и советы'),
+        );
+        $this->assertSame(['маршруты'], $extractor->extract('Туры'));
+        $this->assertSame(['маршруты'], $extractor->extract('туров'));
+        $this->assertSame(['маршруты'], $extractor->extract('турам'));
+        $this->assertSame(
+            ['испания', 'пляжи'],
+            $extractor->extract('ИСПАНИЯ форум — отдых, путешествия, города и пляжи Испании'),
+        );
+        $this->assertSame(['марокко', 'шоппинг'], $extractor->extract('Шоппинг в Марокко'));
+        $this->assertSame(['деньги'], $extractor->extract('Бюджетное путешествие, как экономить в путешествии'));
+        $this->assertSame(
+            ['камбоджа', 'виза', 'въезд'],
+            $extractor->extract('Виза в Камбоджу — оформление, стоимость и правила въезда'),
+        );
+        $this->assertSame(
+            ['швейцария', 'маршруты'],
+            $extractor->extract('Швейцария самостоятельно'),
+        );
+        $this->assertSame(
+            ['япония', 'маршруты'],
+            $extractor->extract('Отзывы о Японии — самостоятельные путешествия, фото и впечатления'),
+        );
+        $this->assertSame(
+            ['европа', 'маршруты'],
+            $extractor->extract('Путешествия по Европе самостоятельно — общие вопросы'),
+        );
+        $this->assertSame(
+            ['маршруты'],
+            $extractor->extract('Мое первое самостоятельное путешествие'),
+        );
+        $this->assertSame(['черныйсписок'], $extractor->extract('Чёрный список = SUCKS'));
+        $this->assertSame(['черныйсписок'], $extractor->extract('Правила черного списка'));
+        $this->assertSame(
+            ['франция', 'шоппинг', 'рынки'],
+            $extractor->extract('Шоппинг и рынки во Франции — магазины, аутлеты, покупки, Tax Free'),
+        );
+        $this->assertSame(
+            ['южнаяамерика', 'виза', 'какпопасть', 'въезд'],
             $extractor->extract('Визы в Южную Америку и пересечение границ'),
         );
-        $this->assertSame(['въезд'], $extractor->extract('Граница'));
-        $this->assertSame(['въезд'], $extractor->extract('Пересечение границы'));
+        $this->assertSame(['какпопасть', 'въезд'], $extractor->extract('Граница'));
+        $this->assertSame(['какпопасть', 'въезд'], $extractor->extract('Пересечение границы'));
         $this->assertSame(['свадьба'], $extractor->extract('Свадьба за границей'));
     }
 
@@ -162,11 +326,8 @@ final class CountryTagExtractorTest extends Unit
             $extractor->extract('Полезные ссылки'),
         );
         $this->assertSame(
-            ['китай', 'виза', 'транзит', 'въезд', 'документы'],
-            $extractor->extract(
-                'Виза в Китай и транзит через Китай — оформление, документы, безвиз',
-                249,
-            ),
+            ['доминиканскаяреспублика', 'виза', 'доминика', 'въезд', 'какпопасть'],
+            $extractor->extract('Виза в Доминикану и таможенные правила'),
         );
     }
 }
